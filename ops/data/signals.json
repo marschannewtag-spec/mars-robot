@@ -1,54 +1,54 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-04T10:52:14+00:00",
+  "generated_at": "2026-12-05T03:13:10+00:00",
   "dominance": {
     "leader": "美國",
     "scores": {
-      "美國": 0.809,
-      "歐洲": 0.1579,
-      "日本": 0.0351,
-      "香港": 0.0299,
+      "美國": 0.81,
+      "歐洲": 0.1578,
+      "日本": 0.0347,
+      "香港": 0.0302,
       "中國": 0.0256,
       "台灣": 0.0301
     },
     "matrix": {
       "美國": {
-        "歐洲": 0.0054,
-        "日本": 0.0093,
-        "香港": 0.0146,
-        "中國": 0.0017,
+        "歐洲": 0.0053,
+        "日本": 0.0088,
+        "香港": 0.0148,
+        "中國": 0.0018,
         "台灣": 0.0002
       },
       "歐洲": {
-        "美國": 0.0941,
-        "日本": 0.0185,
+        "美國": 0.0943,
+        "日本": 0.0186,
         "香港": 0.0007,
         "中國": 0.0046,
-        "台灣": 0.0068
+        "台灣": 0.0069
       },
       "日本": {
-        "美國": 0.2684,
+        "美國": 0.2683,
         "歐洲": 0.0307,
         "香港": 0.0028,
         "中國": 0.0034,
         "台灣": 0.0041
       },
       "香港": {
-        "美國": 0.0909,
+        "美國": 0.0915,
         "歐洲": 0.0347,
         "日本": 0.0065,
         "中國": 0.002,
         "台灣": 0.0158
       },
       "中國": {
-        "美國": 0.0763,
+        "美國": 0.0768,
         "歐洲": 0.0338,
         "日本": 0.0008,
         "香港": 0.0005,
         "台灣": 0.0032
       },
       "台灣": {
-        "美國": 0.2793,
+        "美國": 0.2792,
         "歐洲": 0.0533,
         "日本": 0.0,
         "香港": 0.0112,
@@ -68,7 +68,7 @@
         "key": "greed",
         "label": "情緒極端貪婪",
         "triggered": false,
-        "detail": "綜合 47",
+        "detail": "綜合 40",
         "rule": "綜合分數 ≥ 75",
         "source": "CNN Fear & Greed",
         "ok": true,
@@ -78,7 +78,7 @@
         "key": "breadth",
         "label": "廣度背離",
         "triggered": false,
-        "detail": "綜合 47 · 廣度 53",
+        "detail": "綜合 40 · 廣度 58",
         "rule": "綜合 ≥ 60 且 廣度 ≤ 35",
         "source": "CNN · stock_price_breadth",
         "ok": true,
@@ -88,7 +88,7 @@
         "key": "strength",
         "label": "強度背離",
         "triggered": false,
-        "detail": "綜合 47 · 強度 31",
+        "detail": "綜合 40 · 強度 32",
         "rule": "綜合 ≥ 60 且 強度 ≤ 35",
         "source": "CNN · stock_price_strength",
         "ok": true,
@@ -98,7 +98,7 @@
         "key": "credit",
         "label": "信用需求轉弱",
         "triggered": false,
-        "detail": "垃圾債需求 31 · 20 日 -0.0",
+        "detail": "垃圾債需求 24 · 20 日 +0.0",
         "rule": "20 個交易日內下滑 ≥ 25 分",
         "source": "CNN · junk_bond_demand",
         "ok": true,
@@ -108,7 +108,7 @@
         "key": "haven",
         "label": "避險需求上升",
         "triggered": false,
-        "detail": "避險需求 84",
+        "detail": "避險需求 55",
         "rule": "避險需求子分數 ≤ 30",
         "source": "CNN · safe_haven_demand",
         "ok": true,
@@ -128,36 +128,33 @@
   },
   "cnn": {
     "fear_and_greed": {
-      "score": 47.1142857142857,
-      "rating": "neutral"
+      "score": 39.8285714285714,
+      "rating": "fear"
     },
     "market_momentum_sp500": {
-      "score": 13,
+      "score": 8.8,
       "rating": "extreme fear"
     },
     "stock_price_strength": {
-      "score": 31.4,
+      "score": 32.2,
       "rating": "fear"
     },
     "stock_price_breadth": {
-      "score": 52.6,
-      "rating": "neutral"
+      "score": 58,
+      "rating": "greed"
     },
     "put_call_options": {
-      "score": 68,
-      "rating": "greed"
+      "score": 50.2,
+      "rating": "neutral"
     },
     "market_volatility_vix": {
       "score": 50,
       "rating": "neutral"
     },
     "junk_bond_demand": {
-      "score": 30.8,
-      "rating": "fear",
+      "score": 24.4,
+      "rating": "extreme fear",
       "data": [
-        {
-          "y": 1.24564725670243
-        },
         {
           "y": 1.23016514688446
         },
@@ -216,15 +213,18 @@
           "y": 1.24563487059767
         },
         {
-          "y": 1.2456348705976699
+          "y": 1.25690034233341
+        },
+        {
+          "y": 1.25690034233341
         }
       ]
     },
     "safe_haven_demand": {
-      "score": 84,
-      "rating": "extreme greed"
+      "score": 55.2,
+      "rating": "greed"
     },
-    "as_of": "2026-12-04T10:34:01+00:00"
+    "as_of": "2026-12-04T23:59:54+00:00"
   },
   "ndc": {
     "month": "2026-10",
