@@ -66,8 +66,9 @@ PortableGit 的 credential helper)。
 
 VIX 領先腿   風險分數 = 0.55*max((close-16)/9, 0)
                       + 0.30*max(z36, 0)
-                      + 0.15*max((monthHigh - mean(前6個月收盤))/12, 0)
+                      + 0.15*max((monthHigh - mean(近6個月收盤))/12, 0)
              z36 = 含本月在內前 36 個月收盤的樣本標準分數(ddof=1)
+             「近6個月」同樣含本月(engine 的 close.rolling(6))—— 不是本月之前的 6 個月
              <=0.5 → 0% ; >0.5 → 24% ; >1.0 → 42% ; >1.8 → 66% ; >2.6 → 90% ; >3.4 → 100%
 ```
 
@@ -207,9 +208,12 @@ cd ops && python -m pytest -q
 git log --oneline -5 && gh pr list && gh run list --limit 5
 ```
 
-已知待辦(2026-11-24):
+沒有 `gh` 的機器(HANDOFF 說它非必要):`git fetch && git log --oneline -5 origin/main`
+看合併狀態,CI 去 GitHub 的 Actions 頁面看。
 
-- `README.md` 的 SW 範例寫 `cwgauge-v5`,實際版本早就更高。它在程式碼區塊裡
-  當示範用,不影響行為,但嚴格說也是「文件替舊狀態背書」。
-- `graphify-out/`(架構知識圖譜)建到一半,`ops/POSTMORTEMS.md` 那一塊的抽取
-  還停在舊版本,所以沒有 commit。它不影響任何東西。
+已知待辦(2026-12-09):
+
+- `graphify-out/`(架構知識圖譜)不在 repo 裡。要不要進版控還沒決定 ——
+  它是 graphify 產生的衍生物,不影響任何程式或測試。
+  ⚠ 不要跑 `graphify claude install`:它會往這份檔案塞一段自己的指示,
+  而這份檔案刻意保持短,且受 `test_doc_currency.py` 約束。
