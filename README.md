@@ -27,7 +27,7 @@
 `sw.js` 開頭:
 
 ```js
-const CACHE = "cwgauge-v5";   // ← 改一次 index.html 就 +1
+const CACHE = "cwgauge-vN";   // ← N 去 sw.js 看現在是多少;改一次 index.html 就 +1
 ```
 
 不 bump 的話,已安裝的使用者可能繼續吃到舊殼。`activate` 事件會清掉所有非當前版本的快取。
