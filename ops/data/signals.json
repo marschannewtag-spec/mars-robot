@@ -1,61 +1,61 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-11T11:15:25+00:00",
+  "generated_at": "2026-12-12T11:37:36+00:00",
   "dominance": {
     "leader": "美國",
     "scores": {
-      "美國": 0.8254,
-      "歐洲": 0.1628,
-      "日本": 0.0348,
+      "美國": 0.8212,
+      "歐洲": 0.1627,
+      "日本": 0.0347,
       "香港": 0.0333,
-      "中國": 0.0273,
-      "台灣": 0.0307
+      "中國": 0.0272,
+      "台灣": 0.0306
     },
     "matrix": {
       "美國": {
-        "歐洲": 0.0051,
+        "歐洲": 0.005,
         "日本": 0.0097,
         "香港": 0.0164,
         "中國": 0.0021,
         "台灣": 0.0002
       },
       "歐洲": {
-        "美國": 0.098,
-        "日本": 0.0178,
+        "美國": 0.0951,
+        "日本": 0.0177,
         "香港": 0.0011,
-        "中國": 0.0045,
+        "中國": 0.0044,
         "台灣": 0.0061
       },
       "日本": {
-        "美國": 0.2724,
+        "美國": 0.2721,
         "歐洲": 0.0331,
         "香港": 0.0029,
         "中國": 0.0038,
         "台灣": 0.0042
       },
       "香港": {
-        "美國": 0.0894,
+        "美國": 0.0889,
         "歐洲": 0.034,
         "日本": 0.0065,
         "中國": 0.0027,
         "台灣": 0.0164
       },
       "中國": {
-        "美國": 0.0767,
+        "美國": 0.0761,
         "歐洲": 0.0342,
         "日本": 0.0008,
         "香港": 0.0006,
         "台灣": 0.0037
       },
       "台灣": {
-        "美國": 0.2889,
+        "美國": 0.289,
         "歐洲": 0.0564,
         "日本": 0.0,
         "香港": 0.0122,
         "中國": 0.0142
       }
     },
-    "margin": 5.07,
+    "margin": 5.05,
     "n_markets": 6,
     "window": "2y"
   },
@@ -78,7 +78,7 @@
         "key": "breadth",
         "label": "廣度背離",
         "triggered": false,
-        "detail": "綜合 24 · 廣度 57",
+        "detail": "綜合 24 · 廣度 53",
         "rule": "綜合 ≥ 60 且 廣度 ≤ 35",
         "source": "CNN · stock_price_breadth",
         "ok": true,
@@ -88,7 +88,7 @@
         "key": "strength",
         "label": "強度背離",
         "triggered": false,
-        "detail": "綜合 24 · 強度 31",
+        "detail": "綜合 24 · 強度 32",
         "rule": "綜合 ≥ 60 且 強度 ≤ 35",
         "source": "CNN · stock_price_strength",
         "ok": true,
@@ -98,7 +98,7 @@
         "key": "credit",
         "label": "信用需求轉弱",
         "triggered": false,
-        "detail": "垃圾債需求 5 · 20 日 +0.1",
+        "detail": "垃圾債需求 10 · 20 日 +0.1",
         "rule": "20 個交易日內下滑 ≥ 25 分",
         "source": "CNN · junk_bond_demand",
         "ok": true,
@@ -108,7 +108,7 @@
         "key": "haven",
         "label": "避險需求上升",
         "triggered": true,
-        "detail": "避險需求 5",
+        "detail": "避險需求 6",
         "rule": "避險需求子分數 ≤ 30",
         "source": "CNN · safe_haven_demand",
         "ok": true,
@@ -128,23 +128,23 @@
   },
   "cnn": {
     "fear_and_greed": {
-      "score": 24.0857142857143,
+      "score": 24.4571428571429,
       "rating": "extreme fear"
     },
     "market_momentum_sp500": {
-      "score": 1.6,
+      "score": 2.4,
       "rating": "extreme fear"
     },
     "stock_price_strength": {
-      "score": 30.8,
+      "score": 32.2,
       "rating": "fear"
     },
     "stock_price_breadth": {
-      "score": 57.4,
-      "rating": "greed"
+      "score": 53.4,
+      "rating": "neutral"
     },
     "put_call_options": {
-      "score": 18.8,
+      "score": 17.4,
       "rating": "extreme fear"
     },
     "market_volatility_vix": {
@@ -152,12 +152,9 @@
       "rating": "neutral"
     },
     "junk_bond_demand": {
-      "score": 5.4,
+      "score": 9.6,
       "rating": "extreme fear",
       "data": [
-        {
-          "y": 1.18777326048867
-        },
         {
           "y": 1.20398010495644
         },
@@ -216,15 +213,18 @@
           "y": 1.31354389143143
         },
         {
-          "y": 1.3135438914314301
+          "y": 1.30157641569487
+        },
+        {
+          "y": 1.30157641569487
         }
       ]
     },
     "safe_haven_demand": {
-      "score": 4.6,
+      "score": 6.2,
       "rating": "extreme fear"
     },
-    "as_of": "2026-12-11T10:57:46+00:00"
+    "as_of": "2026-12-11T23:59:50+00:00"
   },
   "ndc": {
     "month": "2026-10",
