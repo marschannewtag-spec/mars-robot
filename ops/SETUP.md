@@ -216,7 +216,7 @@ GitHub 會在 repo 靜置一段時間後自動停用排程 workflow,而「一年
 - `main` 分支保護:要求 CI 通過。**實測** bot 推 `main` 會被 `GH006` 擋下,
   而你本人(管理員)仍可直推
 - 所有自動流程都不碰 `main`(心跳與報告走 `ops-data`,Claude 走 `fix/`)
-- `claude-code-action` 釘死 SHA `c038e4d`(v1.0.186)
+- `claude-code-action` 釘死 SHA `bbf0250`(v1.0.298)
 - Claude 只由 L1 自己的健檢報告觸發,外人開的 Issue 碰不到它
 - 外部回應內容經淨化才進報告
 - 每日健檢、CI、年度報告三支流程都在真實 runner 上跑過
