@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "kind": "dependency-install",
-  "generated_at": "2026-12-15T15:51:21+00:00",
+  "generated_at": "2026-12-16T09:39:47+00:00",
   "phase": "success",
   "resolution_complete": true,
   "install_exit_code": 0,
@@ -19,7 +19,7 @@
   "run": {
     "commit": "4d769134169281e4c3f17179b750ff11221a265a",
     "workflow": "L1 每日資料健檢",
-    "run_id": "49581330080",
+    "run_id": "49766231491",
     "attempt": "1"
   },
   "distributions": {
