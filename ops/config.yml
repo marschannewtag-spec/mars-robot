@@ -83,6 +83,21 @@ pwa:
     url: "https://raw.githubusercontent.com/marschannewtag-spec/mars-robot/ops-data/ops/data/signals.json"
     max_age_days: 7
 
+  # 週線互動圖資料(ops/src/publish_pwa.py 產生,推到 ops-data)。
+  #
+  # ⚠ 為什麼要有這一項:publish_pwa.py 三份獨立容錯(只有全敗才 exit 1),
+  #   且 daily-health.yml 該步驟掛 continue-on-error,所以 weekly_chart.json
+  #   單獨失敗時 workflow 全綠、既有鏡像檢查也看不到它。
+  #   照 signals 的先例獨立一項,不計入 mirror_is_serving(),不影響代理鏈嚴重度。
+  #
+  # ⚠ url 必須與 index.html 的 `OPS_WEEKLY` 一致,max_age_days 必須與
+  #   index.html 的 `WEEKLY_STALE_DAYS` 一致 —— 由測試鎖死。
+  weekly:
+    url: "https://raw.githubusercontent.com/marschannewtag-spec/mars-robot/ops-data/ops/data/pwa/weekly_chart.json"
+    max_age_days: 10
+    min_weekly_rows: 1500
+    min_monthly_rows: 400
+
 # PWA 實際在用的免金鑰代理鏈。
 # 這是整套健檢最有價值的一項 —— allorigins 就是這樣無聲死掉、
 # 導致趨勢腿默默退回月頻長達不知多久,而畫面上完全看不出來。

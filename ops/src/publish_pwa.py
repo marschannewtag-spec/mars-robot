@@ -183,11 +183,24 @@ def weekly_chart_payload(
         vix["HIGH"] = pd.to_numeric(vix["HIGH"], errors="coerce")
     else:
         vix["HIGH"] = vix["CLOSE"]
-    vix = vix[np.isfinite(vix["CLOSE"])].dropna(subset=["DATE"])
-    vix["HIGH"] = vix["HIGH"].where(np.isfinite(vix["HIGH"]), vix["CLOSE"])
+    vix = vix[np.isfinite(vix["CLOSE"]) & (vix["CLOSE"] > 0)].dropna(subset=["DATE"])
+    vix["HIGH"] = vix["HIGH"].where(
+        np.isfinite(vix["HIGH"]) & (vix["HIGH"] > 0), vix["CLOSE"]
+    )
+    vix["HIGH"] = np.maximum(vix["HIGH"], vix["CLOSE"])
     vix = vix.sort_values("DATE")
 
     weekly_rows: list[list[str | float]] = []
+    if len(sp) and len(vix):
+        # 週資料一律截到 min(S&P 最後日, VIX 最後日),保證每列兩邊都是已收盤資料且日期一致,
+        # 不讓 S&P 多出一天的盤中/較新收盤掛上前一天的 VIX 收盤。
+        common_end = min(
+            sp["date"].dt.normalize().max(),
+            vix["DATE"].dt.normalize().max(),
+        )
+        sp = sp[sp["date"].dt.normalize() <= common_end]
+        vix = vix[vix["DATE"].dt.normalize() <= common_end]
+
     if len(sp) and len(vix):
         sp["week"] = _utc_week_start(sp["date"])
         sp_g = sp.groupby("week", sort=True)
