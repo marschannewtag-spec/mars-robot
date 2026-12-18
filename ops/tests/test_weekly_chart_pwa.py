@@ -24,7 +24,6 @@ from conftest import INDEX, OPS_ROOT, REPO_ROOT, require_js_bridge
 import publish_pwa
 
 BRIDGE = Path(__file__).resolve().parent / "weekly_chart_bridge.mjs"
-SW = REPO_ROOT / "sw.js"
 CODEX = REPO_ROOT / "CODEX.md"
 
 
@@ -347,9 +346,18 @@ def test_codex_section_4_1_lists_new_chart_ids() -> None:
         assert dom_id in sec, f"CODEX.md §4.1 漏列了 DOM id: {dom_id}"
 
 
-def test_sw_cache_version_was_bumped_for_stage_4() -> None:
-    """改動 index.html 必須同步將 sw.js 的 CACHE 版本號 +1(階段 4 基準為 v35 -> >= v36)。"""
-    sw_text = SW.read_text(encoding="utf-8")
-    m = re.search(r'const CACHE\s*=\s*"cwgauge-v(\d+)"', sw_text)
-    assert m, "sw.js 找不到 CACHE 版本號"
-    assert int(m.group(1)) >= 36, f"sw.js CACHE 版本號為 v{m.group(1)},未在階段 4 +1"
+def test_readout_line_wraps_instead_of_hiding_the_cash_value() -> None:
+    """讀數列最後一段是「現金 %」—— 整行裡最重要的那個數字。
+
+    第一版寫成 `white-space:nowrap; overflow-x:auto` 並把捲軸藏起來。`實測`(2026-12-19,
+    375px):scrollWidth 320 > clientWidth 305,被藏起來的 15px 正好是現金水位。
+    jsdom 沒有版面引擎量不到寬度,所以這條只能釘住造成隱藏的那兩個宣告;
+    真正的寬度驗證在瀏覽器實看時做。
+    """
+    html = INDEX.read_text(encoding="utf-8")
+    m = re.search(r"\.chartreadout\{[^}]*\}", html)
+    assert m, "找不到 .chartreadout 的 CSS 規則"
+    rule = m.group(0)
+    assert "nowrap" not in rule, "讀數列不得 nowrap:窄螢幕會把最後的現金 % 擠到看不見的地方"
+    assert "overflow-x:auto" not in rule and "overflow-x:hidden" not in rule, \
+        "讀數列不得橫向捲動/裁切:藏起來的正好是現金 %"

@@ -248,8 +248,9 @@
   .chartreadout{display:none;margin-bottom:6px;padding:5px 9px;border-radius:var(--r-sm);
     background:var(--surf2);border:1px solid var(--line);
     font:500 var(--fz-note)/1.4 var(--sans);color:var(--muted);
-    font-variant-numeric:tabular-nums;white-space:nowrap;overflow-x:auto;scrollbar-width:none}
-  .chartreadout::-webkit-scrollbar{display:none}
+    font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+  /* 窄螢幕會換行:讀數最後一段是「現金 %」,橫向捲動會把最重要的那段藏起來。預留兩行免得手指移動時版面跳動 */
+  @media (max-width:520px){.chartreadout{min-height:calc(2.8em + 12px)}}
   .chartreadout.on{display:block}
   .chartreadout .m{font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--text)}
   .chartreadout .mc{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:700}
