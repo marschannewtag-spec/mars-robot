@@ -22,11 +22,6 @@ const FIXED_NOW_MS = Date.parse(nowIsoArg || "2026-08-06T00:00:00Z");
 
 // 40 個月的 S&P 與 VIX,結尾固定在 2026-08(與 fixtures 一致)
 const MONTHS = 40;
-function isoMonths(n) {
-  const out = [];
-  for (let i = n - 1; i >= 0; i--) out.push(new Date(Date.UTC(2026, 7 - i, 15)));
-  return out;
-}
 function yahooShape(endYear = 2026, endMonthIndex = 7) {
   const ds = [];
   for (let i = MONTHS - 1; i >= 0; i--) ds.push(new Date(Date.UTC(endYear, endMonthIndex - i, 15)));
@@ -51,36 +46,43 @@ function vixCsv(endYear = 2026, endMonthIndex = 7, lastDate = "2026-08-05") {
   return rows.join("\n") + "\n";
 }
 
+const DEFAULT_NOTE = "月水位由月頻引擎算出，週線只供圖表脈絡，不改變現金水位。";
+const WK_COLS = ["date", "sp_close", "vix_close", "vix_high"];
+const MO_COLS = ["ym", "cash", "mom_cash", "vix_cash"];
+
+function makePayload(weeklyRows, monthlyRows, opts = {}) {
+  return {
+    generated_at: opts.generated_at || "2026-08-05T12:00:00+00:00",
+    note: opts.note || DEFAULT_NOTE,
+    weekly: { columns: opts.wkCols || WK_COLS, rows: weeklyRows },
+    monthly: { columns: opts.moCols || MO_COLS, rows: monthlyRows },
+  };
+}
+
 function defaultPayload() {
   if (payloadPath) return JSON.parse(readFileSync(payloadPath, "utf8"));
-  return {
-    generated_at: "2026-08-05T12:00:00+00:00",
-    note: "月水位由月頻引擎算出，週線只供圖表脈絡，不改變現金水位。",
-    weekly: {
-      columns: ["date", "sp_close", "vix_close", "vix_high"],
-      rows: [
-        ["2018-08-10", 2833.28, 13.16, 13.80],
-        ["2020-03-20", 2304.92, 66.04, 85.47],
-        ["2022-06-17", 3674.84, 31.13, 35.05],
-        ["2024-08-09", 5344.16, 20.37, 65.73],
-        ["2026-08-05", 6974.12, 23.80, 26.10],
-      ],
-    },
-    monthly: {
-      columns: ["ym", "cash", "mom_cash", "vix_cash"],
-      rows: [
-        ["2018-08", 0.0, 0.0, 0.0],
-        ["2020-03", 1.0, 1.0, 1.0],
-        ["2022-06", 0.6, 0.6, 0.42],
-        ["2024-08", 0.42, 0.0, 0.42],
-        ["2026-08", 0.6, 0.6, 0.24],
-      ],
-    },
-  };
+  return makePayload(
+    [
+      ["2018-08-10", 2833.28, 13.16, 13.80],
+      ["2020-03-20", 2304.92, 66.04, 85.47],
+      ["2022-06-17", 3674.84, 31.13, 35.05],
+      ["2024-08-09", 5344.16, 20.37, 65.73],
+      ["2026-08-05", 6974.12, 23.80, 26.10],
+    ],
+    [
+      ["2018-08", 0.0, 0.0, 0.0],
+      ["2020-03", 1.0, 1.0, 1.0],
+      ["2022-06", 0.6, 0.6, 0.42],
+      ["2024-08", 0.42, 0.0, 0.42],
+      ["2026-08", 0.6, 0.6, 0.24],
+    ],
+  );
 }
 
 function makeWeeklyResponse() {
   const base = defaultPayload();
+  const okRowW = [["2026-08-05", 6974.12, 23.80, 26.10]];
+  const okRowM = [["2026-08", 0.6, 0.6, 0.24]];
   switch (scenario) {
     case "ok":
     case "interactions":
@@ -93,184 +95,79 @@ function makeWeeklyResponse() {
     case "visibility_refresh":
     case "race_out_of_order":
       return { kind: "json", body: base };
-    case "stale_recent_month_turn": {
+    case "stale_recent_month_turn":
       return {
         kind: "json",
-        body: {
-          generated_at: "2026-07-31T12:00:00+00:00",
-          note: base.note,
-          weekly: {
-            columns: ["date", "sp_close", "vix_close", "vix_high"],
-            rows: [["2026-07-31", 6800.0, 17.0, 19.0]],
-          },
-          monthly: {
-            columns: ["ym", "cash", "mom_cash", "vix_cash"],
-            rows: [["2026-07", 0.3, 0.3, 0.0]],
-          },
-        },
+        body: makePayload(
+          [["2026-07-31", 6800.0, 17.0, 19.0]],
+          [["2026-07", 0.3, 0.3, 0.0]],
+          { generated_at: "2026-07-31T12:00:00+00:00", note: base.note },
+        ),
       };
-    }
     case "bad_null":
       return {
         kind: "json",
-        body: {
-          generated_at: "2026-08-05T12:00:00+00:00",
-          note: base.note,
-          weekly: {
-            columns: ["date", "sp_close", "vix_close", "vix_high"],
-            rows: [["2026-08-05", 6974.12, null, 26.10]],
-          },
-          monthly: {
-            columns: ["ym", "cash", "mom_cash", "vix_cash"],
-            rows: [["2026-08", null, 0.0, 0.0]],
-          },
-        },
+        body: makePayload(
+          [["2026-08-05", 6974.12, null, 26.10]],
+          [["2026-08", null, 0.0, 0.0]],
+          { note: base.note },
+        ),
       };
     case "bad_empty_str":
       return {
         kind: "json",
-        body: {
-          generated_at: "2026-08-05T12:00:00+00:00",
-          note: base.note,
-          weekly: {
-            columns: ["date", "sp_close", "vix_close", "vix_high"],
-            rows: [["2026-08-05", 6974.12, 23.80, 26.10]],
-          },
-          monthly: {
-            columns: ["ym", "cash", "mom_cash", "vix_cash"],
-            rows: [["2026-08", "", 0.0, 0.0]],
-          },
-        },
+        body: makePayload(okRowW, [["2026-08", "", 0.0, 0.0]], { note: base.note }),
       };
     case "bad_false":
       return {
         kind: "json",
-        body: {
-          generated_at: "2026-08-05T12:00:00+00:00",
-          note: base.note,
-          weekly: {
-            columns: ["date", "sp_close", "vix_close", "vix_high"],
-            rows: [["2026-08-05", 6974.12, 23.80, 26.10]],
-          },
-          monthly: {
-            columns: ["ym", "cash", "mom_cash", "vix_cash"],
-            rows: [["2026-08", false, 0.0, 0.0]],
-          },
-        },
+        body: makePayload(okRowW, [["2026-08", false, 0.0, 0.0]], { note: base.note }),
       };
     case "bad_negative":
       return {
         kind: "json",
-        body: {
-          generated_at: "2026-08-05T12:00:00+00:00",
-          note: base.note,
-          weekly: {
-            columns: ["date", "sp_close", "vix_close", "vix_high"],
-            rows: [["2026-08-05", 6974.12, -1.0, 26.10]],
-          },
-          monthly: {
-            columns: ["ym", "cash", "mom_cash", "vix_cash"],
-            rows: [["2026-08", 0.3, -0.1, 0.0]],
-          },
-        },
+        body: makePayload(
+          [["2026-08-05", 6974.12, -1.0, 26.10]],
+          [["2026-08", 0.3, -0.1, 0.0]],
+          { note: base.note },
+        ),
       };
     case "bad_over_one":
       return {
         kind: "json",
-        body: {
-          generated_at: "2026-08-05T12:00:00+00:00",
-          note: base.note,
-          weekly: {
-            columns: ["date", "sp_close", "vix_close", "vix_high"],
-            rows: [["2026-08-05", 6974.12, 23.80, 26.10]],
-          },
-          monthly: {
-            columns: ["ym", "cash", "mom_cash", "vix_cash"],
-            rows: [["2026-08", 0.6, 1.2, 0.24]],
-          },
-        },
+        body: makePayload(okRowW, [["2026-08", 0.6, 1.2, 0.24]], { note: base.note }),
       };
     case "bad_date_99":
       return {
         kind: "json",
-        body: {
-          generated_at: "2026-08-05T12:00:00+00:00",
-          note: base.note,
-          weekly: {
-            columns: ["date", "sp_close", "vix_close", "vix_high"],
-            rows: [["2026-99-99", 6974.12, 23.80, 26.10]],
-          },
-          monthly: {
-            columns: ["ym", "cash", "mom_cash", "vix_cash"],
-            rows: [["2026-08", 0.6, 0.6, 0.24]],
-          },
-        },
+        body: makePayload([["2026-99-99", 6974.12, 23.80, 26.10]], okRowM, { note: base.note }),
       };
     case "bad_date_feb30":
       return {
         kind: "json",
-        body: {
-          generated_at: "2026-08-05T12:00:00+00:00",
-          note: base.note,
-          weekly: {
-            columns: ["date", "sp_close", "vix_close", "vix_high"],
-            rows: [["2026-02-30", 6974.12, 23.80, 26.10]],
-          },
-          monthly: {
-            columns: ["ym", "cash", "mom_cash", "vix_cash"],
-            rows: [["2026-02", 0.6, 0.6, 0.24]],
-          },
-        },
+        body: makePayload([["2026-02-30", 6974.12, 23.80, 26.10]], [["2026-02", 0.6, 0.6, 0.24]], { note: base.note }),
       };
     case "bad_month_00":
       return {
         kind: "json",
-        body: {
-          generated_at: "2026-08-05T12:00:00+00:00",
-          note: base.note,
-          weekly: {
-            columns: ["date", "sp_close", "vix_close", "vix_high"],
-            rows: [["2026-08-05", 6974.12, 23.80, 26.10]],
-          },
-          monthly: {
-            columns: ["ym", "cash", "mom_cash", "vix_cash"],
-            rows: [["2026-00", 0.6, 0.6, 0.24]],
-          },
-        },
+        body: makePayload(okRowW, [["2026-00", 0.6, 0.6, 0.24]], { note: base.note }),
       };
     case "bad_month_13":
       return {
         kind: "json",
-        body: {
-          generated_at: "2026-08-05T12:00:00+00:00",
-          note: base.note,
-          weekly: {
-            columns: ["date", "sp_close", "vix_close", "vix_high"],
-            rows: [["2026-08-05", 6974.12, 23.80, 26.10]],
-          },
-          monthly: {
-            columns: ["ym", "cash", "mom_cash", "vix_cash"],
-            rows: [["2026-13", 0.6, 0.6, 0.24]],
-          },
-        },
+        body: makePayload(okRowW, [["2026-13", 0.6, 0.6, 0.24]], { note: base.note }),
       };
     case "stale": {
-      const cut = {
-        ...base,
-        weekly: {
-          ...base.weekly,
-          rows: base.weekly.rows.filter((r) => r[0] <= "2026-06-30"),
-        },
-        monthly: {
-          ...base.monthly,
-          rows: base.monthly.rows.filter((r) => r[0] <= "2026-06"),
-        },
+      const wRows = base.weekly.rows.filter((r) => r[0] <= "2026-06-30");
+      const mRows = base.monthly.rows.filter((r) => r[0] <= "2026-06");
+      return {
+        kind: "json",
+        body: makePayload(
+          wRows.length ? wRows : [["2026-06-26", 5900.0, 16.0, 18.0]],
+          wRows.length ? mRows : [["2026-06", 0.0, 0.0, 0.0]],
+          { generated_at: base.generated_at, note: base.note },
+        ),
       };
-      if (!cut.weekly.rows.length) {
-        cut.weekly.rows = [["2026-06-26", 5900.0, 16.0, 18.0]];
-        cut.monthly.rows = [["2026-06", 0.0, 0.0, 0.0]];
-      }
-      return { kind: "json", body: cut };
     }
     case "http_404":
       return { kind: "dead", status: 404 };
@@ -279,47 +176,20 @@ function makeWeeklyResponse() {
     case "bad_schema":
       return { kind: "json", body: { foo: "bar", weekly: { columns: ["bad"], rows: [[1, 2]] } } };
     case "empty_rows":
-      return {
-        kind: "json",
-        body: {
-          ...base,
-          weekly: { columns: ["date", "sp_close", "vix_close", "vix_high"], rows: [] },
-        },
-      };
+      return { kind: "json", body: makePayload([], base.monthly.rows, { generated_at: base.generated_at, note: base.note }) };
     case "single_row":
-      return {
-        kind: "json",
-        body: {
-          generated_at: "2026-08-05T12:00:00+00:00",
-          note: base.note,
-          weekly: {
-            columns: ["date", "sp_close", "vix_close", "vix_high"],
-            rows: [["2026-08-05", 6974.12, 23.80, 26.10]],
-          },
-          monthly: {
-            columns: ["ym", "cash", "mom_cash", "vix_cash"],
-            rows: [["2026-08", 0.6, 0.6, 0.24]],
-          },
-        },
-      };
+      return { kind: "json", body: makePayload(okRowW, okRowM, { note: base.note }) };
     case "missing_monthly":
       return {
         kind: "json",
-        body: {
-          generated_at: "2026-08-05T12:00:00+00:00",
-          note: base.note,
-          weekly: {
-            columns: ["date", "sp_close", "vix_close", "vix_high"],
-            rows: [
-              ["2026-07-31", 6800.0, 17.0, 19.0],
-              ["2026-08-05", 6974.12, 23.80, 26.10],
-            ],
-          },
-          monthly: {
-            columns: ["ym", "cash", "mom_cash", "vix_cash"],
-            rows: [["2026-07", 0.3, 0.3, 0.0]],
-          },
-        },
+        body: makePayload(
+          [
+            ["2026-07-31", 6800.0, 17.0, 19.0],
+            ["2026-08-05", 6974.12, 23.80, 26.10],
+          ],
+          [["2026-07", 0.3, 0.3, 0.0]],
+          { note: base.note },
+        ),
       };
     default:
       console.error(`未知情境:${scenario}`);
@@ -595,10 +465,10 @@ if (scenario === "interactions") {
 
   const probes = [];
   for (const idx of pickTargets) {
-    // 透過滑鼠移動到該索引對應的 clientX 位置
+    // 透過滑鼠移動到該索引對應的 clientX 位置(共用 weeklyPlotBox)
     const span = st.end - st.start;
-    const iw = 720 - 48 - 10;
-    const clientX = 48 + iw * (idx - st.start) / (span || 1);
+    const box = w.weeklyPlotBox(cv, st);
+    const clientX = box.left + box.padL + box.iw * (idx - st.start) / (span || 1);
     cv.dispatchEvent(new w.MouseEvent("mousemove", { clientX, bubbles: true }));
     await flush();
     const row = rows[idx];

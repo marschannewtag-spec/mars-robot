@@ -151,11 +151,15 @@ def test_monthly_bands_use_riskColor_and_skip_zero_cash(html: str, interactions_
     assert len(inter["drawnBands"]) >= 3, (
         f"全段歷史至少應有多種現金水位色階,實際只畫出 {inter['drawnBands']}"
     )
-    # 從 :root 的 --rose 解析 RGB,避免測試裡硬編第二份副本與 index.html 漂移
-    m_rose = re.search(r"--rose\s*:\s*#([0-9a-fA-F]{6})", html)
-    assert m_rose, "在 index.html 找不到 :root 的 --rose"
-    hx = m_rose.group(1)
-    rose_rgb = f"{int(hx[0:2], 16)},{int(hx[2:4], 16)},{int(hx[4:6], 16)}"
+    # 從 :root 解析 --rose 與 --teal RGB,避免測試裡硬編第二份副本與 index.html 漂移(B5)
+    def _root_rgb(token: str) -> str:
+        m = re.search(re.escape(token) + r"\s*:\s*#([0-9a-fA-F]{6})", html)
+        assert m, f"在 index.html 找不到 :root 的 {token}"
+        hx = m.group(1)
+        return f"{int(hx[0:2], 16)},{int(hx[2:4], 16)},{int(hx[4:6], 16)}"
+
+    rose_rgb = _root_rgb("--rose")
+    teal_rgb = _root_rgb("--teal")
 
     # 檢查 2008-10 (cash=1.0 -> rose) 與 2020-03 (cash=1.0 -> rose) 色帶真的出現在畫布上
     rose_band = next(p["expectedBandColor"] for p in inter["probes"] if p["monthly"]["cash"] == 1.0)
@@ -166,9 +170,37 @@ def test_monthly_bands_use_riskColor_and_skip_zero_cash(html: str, interactions_
     assert inter["riskColorOverflowMatchesFull"], "riskColor(>1) 回退色與 riskColor(1.0) 不一致"
     # cash=0 絕不能畫出 teal 色帶
     for c in inter["drawnBands"]:
-        assert not c.startswith("rgba(94,234,212,"), (
+        assert not c.startswith(f"rgba({teal_rgb},"), (
             f"cash=0 的月份不該畫背景色帶,卻出現 teal:{c}"
         )
+
+
+def test_weekly_canvas_colors_match_root_css_tokens(html: str) -> None:
+    """B4: 週線圖 Canvas 色票集中於 WEEKLY_COLORS 並與 :root CSS token 對帳,畫布繪圖函式不再硬編 hex。"""
+    m_obj = re.search(r"const WEEKLY_COLORS\s*=\s*\{([^}]+)\}", html, re.S)
+    assert m_obj, "找不到 WEEKLY_COLORS 常數物件"
+    colors = dict(re.findall(r'(\w+)\s*:\s*"([^"]+)"', m_obj.group(1)))
+
+    for key, tok in (("ink", "--ink"), ("text", "--text"), ("muted", "--muted"), ("faint", "--faint"), ("grid", "--track")):
+        m_tok = re.search(re.escape(tok) + r"\s*:\s*(#[0-9a-fA-F]{6}|rgba?\([^)]+\))", html)
+        assert m_tok, f"在 :root 找不到 {tok}"
+        assert colors.get(key, "").upper() == m_tok.group(1).upper(), (
+            f"WEEKLY_COLORS.{key}={colors.get(key)!r} 與 :root {tok}={m_tok.group(1)!r} 不同步"
+        )
+
+    # vixLine 的 RGB 應對齊 --muted
+    m_muted = re.search(r"--muted\s*:\s*#([0-9a-fA-F]{6})", html)
+    assert m_muted
+    hx = m_muted.group(1)
+    muted_rgb = f"{int(hx[0:2], 16)},{int(hx[2:4], 16)},{int(hx[4:6], 16)}"
+    assert colors.get("vixLine", "").startswith(f"rgba({muted_rgb},"), (
+        f"WEEKLY_COLORS.vixLine={colors.get('vixLine')!r} 未對齊 --muted({muted_rgb})"
+    )
+
+    m_draw = re.search(r"function drawWeeklyChart\(\)\{(.*?)\n\}", html, re.S)
+    assert m_draw, "找不到 drawWeeklyChart()"
+    raw_hex = re.findall(r"#[0-9a-fA-F]{3,6}", m_draw.group(1))
+    assert not raw_hex, f"drawWeeklyChart() 仍有硬編 hex 色碼:{raw_hex}"
 
 
 def test_weekly_band_alpha_scales_monotonically_with_cash_and_skips_zero(
