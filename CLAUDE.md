@@ -217,3 +217,10 @@ git log --oneline -5 && gh pr list && gh run list --limit 5
   它是 graphify 產生的衍生物,不影響任何程式或測試。
   ⚠ 不要跑 `graphify claude install`:它會往這份檔案塞一段自己的指示,
   而這份檔案刻意保持短,且受 `test_doc_currency.py` 約束。
+
+<!-- AGENT-TRAINING:START（Agent-Training 安裝腳本加的；不要了就刪掉整段） -->
+## 代理訓練模式（Agent-Training）
+@.agents/rules/agent-training.md
+@training/BRAIN.md
+本專案原有的規則、紅線與檔案位置優先；安全底線兩邊取較嚴的。
+<!-- AGENT-TRAINING:END -->
