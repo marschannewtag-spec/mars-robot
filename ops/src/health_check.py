@@ -20,10 +20,11 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import math
 import sys
 import time
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import re
 from pathlib import Path
 from urllib.parse import quote
@@ -35,6 +36,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import fetch_data  # noqa: E402
+import publish_pwa  # noqa: E402
 from console import force_utf8  # noqa: E402
 
 OPS_ROOT = Path(__file__).resolve().parents[1]
@@ -751,6 +753,24 @@ def check_published_signals(cfg: dict) -> list[Result]:
     return [Result(name, OK, f"{gen}({age} 天前),{len(flags)} 條警訊")]
 
 
+_STRICT_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_STRICT_ISO_YM = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+
+
+def _is_finite_num(v: object) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _strict_iso_date(raw: object) -> date | None:
+    if not isinstance(raw, str) or not _STRICT_ISO_DATE.fullmatch(raw):
+        return None
+    try:
+        parsed = date.fromisoformat(raw)
+    except ValueError:
+        return None
+    return parsed if parsed.isoformat() == raw else None
+
+
 def check_published_weekly(cfg: dict) -> list[Result]:
     """線上那份 `weekly_chart.json` 還新不新、PWA 讀不讀得懂。
 
@@ -759,8 +779,8 @@ def check_published_weekly(cfg: dict) -> list[Result]:
         `weekly_chart.json` 單獨失敗時 workflow 仍綠,只有獨立健檢抓得到停更。
       - 刻意【不】併入 `check_published_mirror()`,也不計入 `mirror_is_serving()`
         —— 週線圖是唯讀脈絡,不得改變代理鏈的嚴重程度。
-      - 用 `_reject_js_hostile` 嚴格解析(瀏覽器 `JSON.parse` 判準),並核對
-        `parseWeeklyChart()` 必要的 columns、最小列數與最後一週日期新鮮度。
+      - 用 `_reject_js_hostile` 嚴格解析(瀏覽器 `JSON.parse` 判準),並以消費端
+        `parseWeeklyChart()` 相同的尺逐列核對欄位、日期/月份、數值範圍與新鮮度。
     """
     wcfg = cfg["pwa"]["weekly"]
     name = "PWA 週線圖"
@@ -781,8 +801,8 @@ def check_published_weekly(cfg: dict) -> list[Result]:
     if not isinstance(wk, dict) or not isinstance(mo, dict):
         return [Result(name, FAIL, "缺 weekly 或 monthly 區塊 —— PWA parseWeeklyChart 會退回月圖")]
 
-    want_wk_cols = ["date", "sp_close", "vix_close", "vix_high"]
-    want_mo_cols = ["ym", "cash", "mom_cash", "vix_cash"]
+    want_wk_cols = list(publish_pwa.WEEKLY_COLUMNS)
+    want_mo_cols = list(publish_pwa.MONTHLY_COLUMNS)
     wk_cols = wk.get("columns")
     mo_cols = mo.get("columns")
     if not isinstance(wk_cols, list) or wk_cols[:4] != want_wk_cols:
@@ -806,14 +826,46 @@ def check_published_weekly(cfg: dict) -> list[Result]:
         return [Result(name, FAIL,
                        f"月水位只有 {len(mo_rows)} 個月,低於下限 {min_mo} —— 色帶歷史不完整")]
 
-    last_row = wk_rows[-1]
-    last_raw = last_row[0] if isinstance(last_row, list) and len(last_row) >= 4 else None
-    last_day = _as_date(str(last_raw)) if isinstance(last_raw, str) else None
-    if last_day is None:
-        return [Result(name, FAIL,
-                       f"最後一週日期不是有效日期({last_raw!r})—— 檔案格式壞了")]
+    last_day: date | None = None
+    for idx, row in enumerate(wk_rows):
+        if not isinstance(row, list) or len(row) < 4:
+            return [Result(name, FAIL,
+                           f"weekly.rows[{idx}] 結構不合法({row!r}) —— PWA parseWeeklyChart 會退回月圖")]
+        day = _strict_iso_date(row[0])
+        if day is None:
+            return [Result(name, FAIL,
+                           f"weekly.rows[{idx}] 日期不是嚴格 YYYY-MM-DD({row[0]!r}) —— PWA parseWeeklyChart 會退回月圖")]
+        sp_v, vc_v, vh_v = row[1], row[2], row[3]
+        if not (_is_finite_num(sp_v) and sp_v > 0
+                and _is_finite_num(vc_v) and vc_v > 0
+                and _is_finite_num(vh_v) and vh_v > 0):
+            return [Result(name, FAIL,
+                           f"weekly.rows[{idx}] 數值不合法({row[1:4]!r}) —— PWA parseWeeklyChart 會退回月圖")]
+        last_day = day
 
-    age = _days_between(last_day, today_utc())
+    for idx, row in enumerate(mo_rows):
+        if not isinstance(row, list) or len(row) < 4:
+            return [Result(name, FAIL,
+                           f"monthly.rows[{idx}] 結構不合法({row!r}) —— PWA parseWeeklyChart 會退回月圖")]
+        ym_raw = row[0]
+        if not isinstance(ym_raw, str) or not _STRICT_ISO_YM.fullmatch(ym_raw):
+            return [Result(name, FAIL,
+                           f"monthly.rows[{idx}] 月份不是嚴格 YYYY-MM({ym_raw!r}) —— PWA parseWeeklyChart 會退回月圖")]
+        cash_v, mc_v, vc_v = row[1], row[2], row[3]
+        if not (_is_finite_num(cash_v) and 0.0 <= cash_v <= 1.0
+                and _is_finite_num(mc_v) and 0.0 <= mc_v <= 1.0
+                and _is_finite_num(vc_v) and 0.0 <= vc_v <= 1.0):
+            return [Result(name, FAIL,
+                           f"monthly.rows[{idx}] 數值不合法({row[1:4]!r}) —— PWA parseWeeklyChart 會退回月圖")]
+
+    today = today_utc()
+    if last_day is None:
+        return [Result(name, FAIL, "weekly.rows 為空 —— 缺少最後一週日期")]
+    if last_day > today + timedelta(days=1):
+        return [Result(name, FAIL,
+                       f"最後一週日期 {last_day} 在未來(今天 {today}) —— 檔案日期異常")]
+
+    age = _days_between(last_day, today)
     limit = wcfg["max_age_days"]
     if age > limit:
         return [Result(name, FAIL,
