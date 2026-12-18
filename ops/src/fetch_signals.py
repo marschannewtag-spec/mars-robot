@@ -34,6 +34,7 @@
 
 from __future__ import annotations
 
+import csv
 import io
 import json
 import math
@@ -134,8 +135,13 @@ def fetch_ndc() -> dict:
     zf = zipfile.ZipFile(io.BytesIO(_get(url)))
     text = zf.read(NDC_MEMBER).decode("utf-8-sig")
 
-    lines = [ln for ln in text.splitlines() if ln.strip()]
-    header = [h.strip().strip('"') for h in lines[0].split(",")]
+    parsed = [
+        row for row in csv.reader(io.StringIO(text), skipinitialspace=True)
+        if any(c.strip() for c in row)
+    ]
+    if not parsed:
+        raise RuntimeError("NDC 檔案裡沒有可用的資料列")
+    header = [h.strip() for h in parsed[0]]
     idx = {name: i for i, name in enumerate(header)}
     need = ("Date", "景氣對策信號綜合分數", "景氣對策信號", "領先指標不含趨勢指數")
     missing = [n for n in need if n not in idx]
@@ -144,10 +150,9 @@ def fetch_ndc() -> dict:
         raise RuntimeError(f"NDC 欄位不如預期,缺:{missing}")
 
     def cell(row: list[str], name: str) -> str:
-        return row[idx[name]].strip().strip('"')
+        return row[idx[name]].strip()
 
-    rows = [ln.split(",") for ln in lines[1:]]
-    rows = [r for r in rows if len(r) == len(header) and cell(r, "Date").isdigit()]
+    rows = [r for r in parsed[1:] if len(r) == len(header) and cell(r, "Date").isdigit()]
     if not rows:
         raise RuntimeError("NDC 檔案裡沒有可用的資料列")
     rows.sort(key=lambda r: cell(r, "Date"))

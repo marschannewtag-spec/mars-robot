@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
@@ -104,3 +105,32 @@ def test_core_readout_ids_are_present(defined_ids: list[str]) -> None:
     }
     missing = sorted(required - set(defined_ids))
     assert not missing, f"核心讀數的節點不見了:{missing}"
+
+
+def test_every_target_blank_link_has_noopener(html: str) -> None:
+    """所有 `target=\"_blank\"` 外部連結都必須帶 `rel` 的 `noopener` token。"""
+    class _LinkScanner(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__()
+            self.blank_links: list[dict[str, str]] = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            if tag.lower() != "a":
+                return
+            amap = {k.lower(): (v or "") for k, v in attrs}
+            if amap.get("target", "").strip().lower() == "_blank":
+                self.blank_links.append(amap)
+
+    scanner = _LinkScanner()
+    scanner.feed(html)
+    assert len(scanner.blank_links) >= 4, (
+        f"只掃到 {len(scanner.blank_links)} 個 target=_blank 連結,掃描可能壞了"
+    )
+    bad = [
+        a.get("href", "<無 href>")
+        for a in scanner.blank_links
+        if "noopener" not in a.get("rel", "").lower().split()
+    ]
+    assert not bad, (
+        f"以下 target=_blank 連結缺少 rel=\"noopener\":{bad}"
+    )

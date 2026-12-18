@@ -38,10 +38,14 @@
 
 from __future__ import annotations
 
+import json
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
+
+from conftest import OPS_ROOT, require_js_bridge
 
 # 程式碼裡的 `src:"…"` 標籤  ->  設定區那一項必須出現的字樣。
 #
@@ -253,4 +257,66 @@ def test_every_proxy_the_code_uses_is_named_in_the_settings_panel(
     assert not missing, (
         f"這些代理在程式碼裡會被試,但設定區沒提到:{missing}\n"
         f"  PROXIES:{names}"
+    )
+
+
+def test_keystatus_and_load_error_match_the_default_mirror(index_html: Path) -> None:
+    """`#keystatus` 未設定文案與 `load()` 錯誤提示必須與預設路徑一致,不可仍寫 Shiller 月頻。
+
+    2026-10 起預設路徑是本專案每日資料鏡像(`DEFAULT_TIER`),不是 Shiller 月頻。
+    直接跑真實的 `index.html`:
+      1. 未設 key 時,`#keystatus` 必須指出預設為本專案鏡像,不得說退回 Shiller 月頻。
+      2. 有設 key 但抓不到且無快取時,`#err` 的提示也不得叫人「清空 key 改用月頻」。
+    """
+    require_js_bridge(
+        "驗證 index.html 真實渲染的 #keystatus 未設定狀態與無快取錯誤提示,"
+        "防止設定區下方提示與預設每日鏡像互相矛盾。")
+    script = """
+import { readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
+const html = readFileSync(process.argv[1], "utf8");
+function makeDom(key) {
+  return new JSDOM(html, {
+    runScripts: "dangerously",
+    pretendToBeVisual: true,
+    url: "http://localhost/",
+    beforeParse(window) {
+      window.fetch = () => Promise.reject(new TypeError("offline"));
+      window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+      Object.defineProperty(window.navigator, "serviceWorker", {
+        value: { register: () => Promise.reject(new Error("disabled")) },
+        configurable: true,
+      });
+      window.localStorage.clear();
+      if (key) window.localStorage.setItem("cwgauge_apikey", key);
+    },
+  });
+}
+const dUnset = makeDom("");
+const keystatusUnset = dUnset.window.document.getElementById("keystatus").textContent.trim();
+
+const dErr = makeDom("bad-key");
+await dErr.window.load(true);
+const errWithKey = dErr.window.document.getElementById("err").textContent.trim();
+
+process.stdout.write(JSON.stringify({ keystatusUnset, errWithKey }));
+"""
+    proc = subprocess.run(
+        ["node", "--input-type=module", "-e", script, str(index_html)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        cwd=OPS_ROOT, timeout=120,
+    )
+    assert proc.returncode == 0, f"jsdom 執行失敗:\n{proc.stderr}"
+    got = json.loads(proc.stdout)
+
+    ks = got["keystatusUnset"]
+    assert "鏡像" in ks and "本專案" in ks, f"#keystatus 未設定文案沒有對齊預設鏡像:{ks!r}"
+    assert "Shiller" not in ks and "月頻" not in ks, (
+        f"#keystatus 未設定時仍宣稱 Shiller/月頻,與 {DEFAULT_TIER} 矛盾:{ks!r}"
+    )
+
+    err = got["errWithKey"]
+    assert "鏡像" in err and "本專案" in err, f"抓取錯誤提示沒有對齊預設鏡像:{err!r}"
+    assert "Shiller" not in err and "月頻" not in err, (
+        f"抓取錯誤提示仍叫人改用月頻,與 {DEFAULT_TIER} 矛盾:{err!r}"
     )

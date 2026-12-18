@@ -45,6 +45,9 @@ process.stdout.write(JSON.stringify({
   panel_on: el("regimepanel").classList.contains("on"),
   flaglist_html: el("flaglist").innerHTML,
   flaglist_text: el("flaglist").textContent,
+  warnband_text: el("warnband").textContent,
+  warnband_html: el("warnband").innerHTML,
+  warnband_children: el("warnband").children.length,
   note: el("regimenote").textContent,
   // 對照組:renderRegime 不得動到這一行(它由核心寫)
   mainstate: el("mainstate").textContent,

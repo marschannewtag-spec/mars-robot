@@ -311,3 +311,71 @@ def test_a_missing_heartbeat_file_still_uses_the_old_criterion(
                           "manifest": {"status": 200, "json": _manifest(9)}})
     assert out["on"], "heartbeat.txt 不存在時就完全不偵測了 —— 那是退步"
     assert "9 天" in out["text"]
+
+
+def _minimal_signals() -> dict:
+    return {
+        "schema": 1,
+        "generated_at": _ago(0.1),
+        "dominance": {"leader": "美國", "scores": {"美國": 0.76, "歐洲": 0.16},
+                      "matrix": {}, "margin": 4.8, "n_markets": 2, "window": "2y"},
+        "warning": {
+            "n_triggered": 0, "n_usable": 1, "band": "無",
+            "flags": [
+                {"key": "greed", "label": "情緒極端貪婪", "triggered": False,
+                 "detail": "綜合 50", "rule": "綜合分數 ≥ 75",
+                 "source": "CNN", "ok": True, "why": "情緒過熱"},
+            ],
+        },
+    }
+
+
+def test_refresh_button_reruns_heartbeat_and_regime_checks(tmp_path: Path) -> None:
+    """按 #refresh 時,必須重跑 checkOpsHeartbeat() 與 checkRegime()。
+
+    初始載入離線(兩者都靜默隱藏),網路恢復後使用者按「更新」應該能抓回心跳與體制面板,
+    不該非得整個重整頁面。
+    """
+    out = _run(tmp_path, {
+        "heartbeat": None,
+        "manifest": None,
+        "signals": None,
+        "afterRefresh": {
+            "heartbeat": {"status": 200, "text": _ago(9)},
+            "manifest": {"status": 200, "json": _manifest(9)},
+            "signals": {"status": 200, "json": _minimal_signals()},
+        },
+    })
+    assert not out["initial"]["on"] and not out["initial"]["regimeOn"], (
+        f"初始離線時應該都靜默不顯示:{out['initial']}"
+    )
+    assert out["refreshCalls"]["heartbeat"] >= 1, (
+        f"按 #refresh 沒有重跑 checkOpsHeartbeat():{out['refreshCalls']}"
+    )
+    assert out["refreshCalls"]["signals"] >= 1, (
+        f"按 #refresh 沒有重跑 checkRegime():{out['refreshCalls']}"
+    )
+    assert out["after"]["on"] and "9 天" in out["after"]["text"], (
+        f"按 #refresh 後 #opsnote 沒有更新:{out['after']}"
+    )
+    assert out["after"]["regimeOn"], (
+        f"按 #refresh 後 #regimepanel 沒有打開:{out['after']}"
+    )
+
+
+def test_refresh_keeps_heartbeat_and_regime_failures_silent(tmp_path: Path) -> None:
+    """按 #refresh 時若心跳與體制端點失敗,仍必須維持「失敗即靜默」。"""
+    out = _run(tmp_path, {
+        "heartbeat": None,
+        "manifest": None,
+        "signals": None,
+        "afterRefresh": {
+            "heartbeat": {"status": 500},
+            "manifest": {"status": 500},
+            "signals": {"status": 500},
+        },
+    })
+    assert out["refreshCalls"]["heartbeat"] >= 1
+    assert out["refreshCalls"]["signals"] >= 1
+    assert not out["after"]["on"], f"刷新失敗不該點亮 #opsnote:{out['after']}"
+    assert not out["after"]["regimeOn"], f"刷新失敗不該打開 #regimepanel:{out['after']}"
