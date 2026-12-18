@@ -267,15 +267,48 @@ def test_everything_missing_still_produces_a_valid_payload(payload: dict) -> Non
     assert len(payload["warning"]["flags"]) == 6
 
 
-# ── 失敗即靜默 ───────────────────────────────────────────────────────────
+# ── 失敗即靜默(jsdom 行為測試,取代曾被註解騙過的正則比對)────────────────
+
+REGIME_BRIDGE = Path(__file__).resolve().parent / "regime_bridge.mjs"
 
 
-def test_regime_fetch_failure_is_silent(html: str) -> None:
-    """抓不到就整塊不顯示。會亂叫的指示燈幾天後就會被無視,那等於沒有。"""
-    block = html[html.index("function checkRegime"):]
-    block = block[:block.index("checkRegime();")]
-    assert re.search(r"\.catch\(\s*\(\s*\)\s*=>\s*\{\s*\}\s*\)", block), (
-        "checkRegime 的 catch 被改成會顯示東西了 —— 這是刻意的靜默,見 CLAUDE.md"
+def _run_regime_fetch(mode: str) -> dict:
+    require_js_bridge(
+        "在 jsdom 裡跑線上真的 checkRegime():驗證抓不到資料時靜默隱藏、無未捕捉例外,"
+        "而渲染本身拋例外時仍會輸出 console.error 而不被吞掉。"
+    )
+    r = subprocess.run(
+        ["node", str(REGIME_BRIDGE), str(INDEX), "--fetch-mode", mode],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        cwd=OPS_ROOT, timeout=120,
+    )
+    if r.returncode != 0:
+        pytest.fail(f"regime_bridge --fetch-mode {mode} 失敗:\n{r.stdout}\n{r.stderr}")
+    return json.loads(r.stdout)
+
+
+@pytest.mark.parametrize("mode", ["offline", "http_404", "http_500", "bad_json"])
+def test_regime_fetch_failure_is_silent(mode: str) -> None:
+    """抓不到 / 非 200 / 壞 JSON → 整塊不顯示、不亮錯誤列、不丟未捕捉例外、不記 console.error。
+
+    舊版直接對原始碼跑正則找 `.catch(()=>{})`,會被上方註解裡的字面字串騙過;
+    比照 2026-10-20 心跳指示器改為 jsdom 真實行為測試。
+    """
+    got = _run_regime_fetch(mode)
+    assert got["unhandled_rejections"] == 0, f"[{mode}] 產生了未捕捉 rejection:{got}"
+    assert got["console_errors"] == [], f"[{mode}] 抓取失敗不應輸出 console.error:{got}"
+    assert got["panel_on"] is False, f"[{mode}] 抓取失敗不應顯示體制面板:{got}"
+    assert got["err_display"] == "none" and got["err_text"] == "", f"[{mode}] 不應亮 #err:{got}"
+    assert got["opsnote_on"] is False, f"[{mode}] 不應亮 #opsnote:{got}"
+
+
+def test_regime_render_exception_logs_to_console_instead_of_hiding_bugs() -> None:
+    """對照組:資料抓到了但 renderRegime() 內部拋例外時,必須 console.error 而非被外層空 catch 吞掉。"""
+    got = _run_regime_fetch("render_throw")
+    assert got["unhandled_rejections"] == 0, f"渲染例外不該外洩為 unhandledRejection:{got}"
+    assert got["panel_on"] is False, f"渲染中途拋例外不該顯示半殘面板:{got}"
+    assert len(got["console_errors"]) >= 1, (
+        f"renderRegime() 拋例外竟沒有進 console.error(被外層空 catch 吞掉了):{got}"
     )
 
 
