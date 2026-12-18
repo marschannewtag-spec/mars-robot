@@ -13,7 +13,7 @@
 |---|---|
 | `index.html` | **整個 App** — CSS、HTML、JS 全部內嵌在這一個檔 |
 | `sw.js` | Service Worker:HTML 網路優先、靜態檔快取優先、跨網域資料不介入 |
-| `manifest.json` | PWA 安裝設定(直式、深色 `#0C0D0F`) |
+| `manifest.json` | PWA 安裝設定(自適應方向 `any`、深色 `#0C0D0F`) |
 | `icon-192.png` / `icon-512.png` | App 圖示 |
 | `ops/` | 維運專案:訊號引擎(真理來源)、資料管線、測試、健檢與年度報告 |
 | `ops/pine/` | TradingView 版指標 + [執行層驗證步驟](ops/pine/README.md) |
@@ -102,8 +102,10 @@ hash 算的是行尾正規化後(CRLF → LF)的內容 —— 否則 Windows 與
 (沒有 CORS 問題),寫成 PWA 現有解析器就讀得懂的格式,推到 `ops-data` 分支:
 
 ```
-ops/data/pwa/sp_monthly.json   Yahoo chart JSON 的子集,每月最後一個交易日
-ops/data/pwa/vix_daily.csv     DATE,HIGH,CLOSE,近 14 年
+ops/data/pwa/sp_monthly.json     Yahoo chart JSON 的子集,每月最後一個交易日
+ops/data/pwa/vix_daily.csv       DATE,HIGH,CLOSE,近 14 年
+ops/data/pwa/vix_today.json      CBOE 盤中延遲報價(交易時段由 intraday-vix.yml 更新)
+ops/data/pwa/weekly_chart.json   1990 起週線脈絡與月頻水位色帶(唯讀圖表,不改核心水位)
 ```
 
 瀏覽器直接讀 `raw.githubusercontent.com` —— 那個網域送 `ACAO: *`。

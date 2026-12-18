@@ -94,7 +94,7 @@ VIX 領先腿   風險分數 = 0.55*max((close-16)/9, 0)
 ```
 資料來源 ──► ops/ 的 Python 管線 ──► ops-data 分支 ──► PWA 讀靜態檔
 (Yahoo/CBOE/     (GitHub Actions)     (資料鏡像)        (index.html)
- finance-vix/CNN)
+ CNN/NDC)
 ```
 
 | 位置 | 職責 |
