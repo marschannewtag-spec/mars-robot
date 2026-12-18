@@ -4,11 +4,10 @@
  * Canvas 2D context,把 DOM 狀態、讀數列、月色帶顏色與互動結果吐成 JSON。
  *
  * 用法:
- *   node tests/weekly_chart_bridge.mjs <index.html> <scenario> [payload.json]
+ *   node tests/weekly_chart_bridge.mjs <index.html> <scenario> [payload.json] [nowIso]
  *
- * 情境:
- *   ok | stale | http_404 | bad_json | bad_schema | empty_rows |
- *   single_row | missing_monthly | interactions
+ * 情境清單以本檔 makeWeeklyResponse() 的 switch 為準(涵蓋正常、失敗退回、
+ * 新鮮度邊界、單邊壞值、無效日期、前景刷新、競態與互動/無障礙/效能邊界)。
  */
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
@@ -22,11 +21,6 @@ const FIXED_NOW_MS = Date.parse(nowIsoArg || "2026-08-06T00:00:00Z");
 
 // 40 個月的 S&P 與 VIX,結尾固定在 2026-08(與 fixtures 一致)
 const MONTHS = 40;
-function isoMonths(n) {
-  const out = [];
-  for (let i = n - 1; i >= 0; i--) out.push(new Date(Date.UTC(2026, 7 - i, 15)));
-  return out;
-}
 function yahooShape(endYear = 2026, endMonthIndex = 7) {
   const ds = [];
   for (let i = MONTHS - 1; i >= 0; i--) ds.push(new Date(Date.UTC(endYear, endMonthIndex - i, 15)));
@@ -51,36 +45,43 @@ function vixCsv(endYear = 2026, endMonthIndex = 7, lastDate = "2026-08-05") {
   return rows.join("\n") + "\n";
 }
 
+const DEFAULT_NOTE = "月水位由月頻引擎算出，週線只供圖表脈絡，不改變現金水位。";
+const WK_COLS = ["date", "sp_close", "vix_close", "vix_high"];
+const MO_COLS = ["ym", "cash", "mom_cash", "vix_cash"];
+
+function makePayload(weeklyRows, monthlyRows, opts = {}) {
+  return {
+    generated_at: opts.generated_at || "2026-08-05T12:00:00+00:00",
+    note: opts.note || DEFAULT_NOTE,
+    weekly: { columns: opts.wkCols || WK_COLS, rows: weeklyRows },
+    monthly: { columns: opts.moCols || MO_COLS, rows: monthlyRows },
+  };
+}
+
 function defaultPayload() {
   if (payloadPath) return JSON.parse(readFileSync(payloadPath, "utf8"));
-  return {
-    generated_at: "2026-08-05T12:00:00+00:00",
-    note: "月水位由月頻引擎算出，週線只供圖表脈絡，不改變現金水位。",
-    weekly: {
-      columns: ["date", "sp_close", "vix_close", "vix_high"],
-      rows: [
-        ["2018-08-10", 2833.28, 13.16, 13.80],
-        ["2020-03-20", 2304.92, 66.04, 85.47],
-        ["2022-06-17", 3674.84, 31.13, 35.05],
-        ["2024-08-09", 5344.16, 20.37, 65.73],
-        ["2026-08-05", 6974.12, 23.80, 26.10],
-      ],
-    },
-    monthly: {
-      columns: ["ym", "cash", "mom_cash", "vix_cash"],
-      rows: [
-        ["2018-08", 0.0, 0.0, 0.0],
-        ["2020-03", 1.0, 1.0, 1.0],
-        ["2022-06", 0.6, 0.6, 0.42],
-        ["2024-08", 0.42, 0.0, 0.42],
-        ["2026-08", 0.6, 0.6, 0.24],
-      ],
-    },
-  };
+  return makePayload(
+    [
+      ["2018-08-10", 2833.28, 13.16, 13.80],
+      ["2020-03-20", 2304.92, 66.04, 85.47],
+      ["2022-06-17", 3674.84, 31.13, 35.05],
+      ["2024-08-09", 5344.16, 20.37, 65.73],
+      ["2026-08-05", 6974.12, 23.80, 26.10],
+    ],
+    [
+      ["2018-08", 0.0, 0.0, 0.0],
+      ["2020-03", 1.0, 1.0, 1.0],
+      ["2022-06", 0.6, 0.6, 0.42],
+      ["2024-08", 0.42, 0.0, 0.42],
+      ["2026-08", 0.6, 0.6, 0.24],
+    ],
+  );
 }
 
 function makeWeeklyResponse() {
   const base = defaultPayload();
+  const okRowW = [["2026-08-05", 6974.12, 23.80, 26.10]];
+  const okRowM = [["2026-08", 0.6, 0.6, 0.24]];
   switch (scenario) {
     case "ok":
     case "interactions":
@@ -93,120 +94,96 @@ function makeWeeklyResponse() {
     case "visibility_refresh":
     case "race_out_of_order":
       return { kind: "json", body: base };
-    case "stale_recent_month_turn": {
+    case "stale_recent_month_turn":
       return {
         kind: "json",
-        body: {
-          generated_at: "2026-07-31T12:00:00+00:00",
-          note: base.note,
-          weekly: {
-            columns: ["date", "sp_close", "vix_close", "vix_high"],
-            rows: [["2026-07-31", 6800.0, 17.0, 19.0]],
-          },
-          monthly: {
-            columns: ["ym", "cash", "mom_cash", "vix_cash"],
-            rows: [["2026-07", 0.3, 0.3, 0.0]],
-          },
-        },
+        body: makePayload(
+          [["2026-07-31", 6800.0, 17.0, 19.0]],
+          [["2026-07", 0.3, 0.3, 0.0]],
+          { generated_at: "2026-07-31T12:00:00+00:00", note: base.note },
+        ),
       };
-    }
-    case "bad_null":
+    case "bad_weekly_null":
       return {
         kind: "json",
-        body: {
-          generated_at: "2026-08-05T12:00:00+00:00",
-          note: base.note,
-          weekly: {
-            columns: ["date", "sp_close", "vix_close", "vix_high"],
-            rows: [["2026-08-05", 6974.12, null, 26.10]],
-          },
-          monthly: {
-            columns: ["ym", "cash", "mom_cash", "vix_cash"],
-            rows: [["2026-08", null, 0.0, 0.0]],
-          },
-        },
+        body: makePayload([["2026-07-31", 6800.0, null, 19.0], ...okRowW], [["2026-07", 0.3, 0.3, 0.0], ...okRowM], { note: base.note }),
       };
-    case "bad_empty_str":
+    case "bad_weekly_empty_str":
       return {
         kind: "json",
-        body: {
-          generated_at: "2026-08-05T12:00:00+00:00",
-          note: base.note,
-          weekly: {
-            columns: ["date", "sp_close", "vix_close", "vix_high"],
-            rows: [["2026-08-05", 6974.12, 23.80, 26.10]],
-          },
-          monthly: {
-            columns: ["ym", "cash", "mom_cash", "vix_cash"],
-            rows: [["2026-08", "", 0.0, 0.0]],
-          },
-        },
+        body: makePayload([["2026-07-31", "", 17.0, 19.0], ...okRowW], [["2026-07", 0.3, 0.3, 0.0], ...okRowM], { note: base.note }),
       };
-    case "bad_false":
+    case "bad_weekly_false":
       return {
         kind: "json",
-        body: {
-          generated_at: "2026-08-05T12:00:00+00:00",
-          note: base.note,
-          weekly: {
-            columns: ["date", "sp_close", "vix_close", "vix_high"],
-            rows: [["2026-08-05", 6974.12, 23.80, 26.10]],
-          },
-          monthly: {
-            columns: ["ym", "cash", "mom_cash", "vix_cash"],
-            rows: [["2026-08", false, 0.0, 0.0]],
-          },
-        },
+        body: makePayload([["2026-07-31", 6800.0, false, 19.0], ...okRowW], [["2026-07", 0.3, 0.3, 0.0], ...okRowM], { note: base.note }),
       };
-    case "bad_negative":
+    case "bad_weekly_non_positive":
       return {
         kind: "json",
-        body: {
-          generated_at: "2026-08-05T12:00:00+00:00",
-          note: base.note,
-          weekly: {
-            columns: ["date", "sp_close", "vix_close", "vix_high"],
-            rows: [["2026-08-05", 6974.12, -1.0, 26.10]],
-          },
-          monthly: {
-            columns: ["ym", "cash", "mom_cash", "vix_cash"],
-            rows: [["2026-08", 0.3, -0.1, 0.0]],
-          },
-        },
+        body: makePayload([["2026-07-31", 6800.0, 0, 19.0], ...okRowW], [["2026-07", 0.3, 0.3, 0.0], ...okRowM], { note: base.note }),
       };
-    case "bad_over_one":
+    case "bad_weekly_negative":
       return {
         kind: "json",
-        body: {
-          generated_at: "2026-08-05T12:00:00+00:00",
-          note: base.note,
-          weekly: {
-            columns: ["date", "sp_close", "vix_close", "vix_high"],
-            rows: [["2026-08-05", 6974.12, 23.80, 26.10]],
-          },
-          monthly: {
-            columns: ["ym", "cash", "mom_cash", "vix_cash"],
-            rows: [["2026-08", 0.6, 1.2, 0.24]],
-          },
-        },
+        body: makePayload([["2026-07-31", 6800.0, 17.0, -1.0], ...okRowW], [["2026-07", 0.3, 0.3, 0.0], ...okRowM], { note: base.note }),
+      };
+    case "bad_monthly_null":
+      return {
+        kind: "json",
+        body: makePayload(okRowW, [["2026-08", null, 0.0, 0.0]], { note: base.note }),
+      };
+    case "bad_monthly_empty_str":
+      return {
+        kind: "json",
+        body: makePayload(okRowW, [["2026-08", "", 0.0, 0.0]], { note: base.note }),
+      };
+    case "bad_monthly_false":
+      return {
+        kind: "json",
+        body: makePayload(okRowW, [["2026-08", false, 0.0, 0.0]], { note: base.note }),
+      };
+    case "bad_monthly_negative":
+      return {
+        kind: "json",
+        body: makePayload(okRowW, [["2026-08", 0.3, -0.1, 0.0]], { note: base.note }),
+      };
+    case "bad_monthly_over_one":
+      return {
+        kind: "json",
+        body: makePayload(okRowW, [["2026-08", 0.6, 1.2, 0.24]], { note: base.note }),
+      };
+    case "bad_date_99":
+      return {
+        kind: "json",
+        body: makePayload([["2026-99-99", 6974.12, 23.80, 26.10]], okRowM, { note: base.note }),
+      };
+    case "bad_date_feb30":
+      return {
+        kind: "json",
+        body: makePayload([["2026-02-30", 6974.12, 23.80, 26.10]], [["2026-02", 0.6, 0.6, 0.24]], { note: base.note }),
+      };
+    case "bad_month_00":
+      return {
+        kind: "json",
+        body: makePayload(okRowW, [["2026-00", 0.6, 0.6, 0.24]], { note: base.note }),
+      };
+    case "bad_month_13":
+      return {
+        kind: "json",
+        body: makePayload(okRowW, [["2026-13", 0.6, 0.6, 0.24]], { note: base.note }),
       };
     case "stale": {
-      const cut = {
-        ...base,
-        weekly: {
-          ...base.weekly,
-          rows: base.weekly.rows.filter((r) => r[0] <= "2026-06-30"),
-        },
-        monthly: {
-          ...base.monthly,
-          rows: base.monthly.rows.filter((r) => r[0] <= "2026-06"),
-        },
+      const wRows = base.weekly.rows.filter((r) => r[0] <= "2026-06-30");
+      const mRows = base.monthly.rows.filter((r) => r[0] <= "2026-06");
+      return {
+        kind: "json",
+        body: makePayload(
+          wRows.length ? wRows : [["2026-06-26", 5900.0, 16.0, 18.0]],
+          wRows.length ? mRows : [["2026-06", 0.0, 0.0, 0.0]],
+          { generated_at: base.generated_at, note: base.note },
+        ),
       };
-      if (!cut.weekly.rows.length) {
-        cut.weekly.rows = [["2026-06-26", 5900.0, 16.0, 18.0]];
-        cut.monthly.rows = [["2026-06", 0.0, 0.0, 0.0]];
-      }
-      return { kind: "json", body: cut };
     }
     case "http_404":
       return { kind: "dead", status: 404 };
@@ -215,47 +192,20 @@ function makeWeeklyResponse() {
     case "bad_schema":
       return { kind: "json", body: { foo: "bar", weekly: { columns: ["bad"], rows: [[1, 2]] } } };
     case "empty_rows":
-      return {
-        kind: "json",
-        body: {
-          ...base,
-          weekly: { columns: ["date", "sp_close", "vix_close", "vix_high"], rows: [] },
-        },
-      };
+      return { kind: "json", body: makePayload([], base.monthly.rows, { generated_at: base.generated_at, note: base.note }) };
     case "single_row":
-      return {
-        kind: "json",
-        body: {
-          generated_at: "2026-08-05T12:00:00+00:00",
-          note: base.note,
-          weekly: {
-            columns: ["date", "sp_close", "vix_close", "vix_high"],
-            rows: [["2026-08-05", 6974.12, 23.80, 26.10]],
-          },
-          monthly: {
-            columns: ["ym", "cash", "mom_cash", "vix_cash"],
-            rows: [["2026-08", 0.6, 0.6, 0.24]],
-          },
-        },
-      };
+      return { kind: "json", body: makePayload(okRowW, okRowM, { note: base.note }) };
     case "missing_monthly":
       return {
         kind: "json",
-        body: {
-          generated_at: "2026-08-05T12:00:00+00:00",
-          note: base.note,
-          weekly: {
-            columns: ["date", "sp_close", "vix_close", "vix_high"],
-            rows: [
-              ["2026-07-31", 6800.0, 17.0, 19.0],
-              ["2026-08-05", 6974.12, 23.80, 26.10],
-            ],
-          },
-          monthly: {
-            columns: ["ym", "cash", "mom_cash", "vix_cash"],
-            rows: [["2026-07", 0.3, 0.3, 0.0]],
-          },
-        },
+        body: makePayload(
+          [
+            ["2026-07-31", 6800.0, 17.0, 19.0],
+            ["2026-08-05", 6974.12, 23.80, 26.10],
+          ],
+          [["2026-07", 0.3, 0.3, 0.0]],
+          { note: base.note },
+        ),
       };
     default:
       console.error(`未知情境:${scenario}`);
@@ -438,10 +388,27 @@ function coreSnapshot() {
     asof: text("asof"),
     momdesc: text("momdesc"),
     vixdesc: text("vixdesc"),
+    mompill: text("mompill"),
+    vixpill: text("vixpill"),
+    allinClass: el("allin").className,
+    tmarkLeft: el("tmark").style.left,
+    tvalText: text("tval"),
+    tvalLeft: el("tval").style.left,
+    tfillWidth: el("tfill").style.width,
+    tfillBg: el("tfill").style.background,
+    tempstate: text("tempstate"),
     svix: text("svix"),
     sma: text("sma"),
     ddbig: text("ddbig"),
     mainstate: text("mainstate"),
+    defnoteClass: el("defnote").className,
+    defnoteText: text("defnote"),
+    lagnoteClass: el("lagnote").className,
+    lagnoteText: text("lagnote"),
+    opsnoteClass: el("opsnote").className,
+    opsnoteText: text("opsnote"),
+    srcnoteClass: el("srcnote").className,
+    srcnoteText: text("srcnote"),
     errDisplay: el("err").style.display,
     errText: text("err"),
   };
@@ -463,6 +430,11 @@ function chartSnapshot() {
     canvasRole: cv.getAttribute("role"),
     canvasTabindex: cv.getAttribute("tabindex"),
     canvasAriaLabel: cv.getAttribute("aria-label"),
+    canvasAriaDescribedby: cv.getAttribute("aria-describedby"),
+    canvasAriaKeyshortcuts: cv.getAttribute("aria-keyshortcuts"),
+    chartstaleRole: el("chartstale").getAttribute("role"),
+    chartliveAriaLive: el("chartlive").getAttribute("aria-live"),
+    chartliveClass: el("chartlive").className,
     canvasWidth: cv.width,
     canvasHeight: cv.height,
     clientWidth: cv.clientWidth,
@@ -531,10 +503,10 @@ if (scenario === "interactions") {
 
   const probes = [];
   for (const idx of pickTargets) {
-    // 透過滑鼠移動到該索引對應的 clientX 位置
+    // 透過滑鼠移動到該索引對應的 clientX 位置(共用 weeklyPlotBox)
     const span = st.end - st.start;
-    const iw = 720 - 48 - 10;
-    const clientX = 48 + iw * (idx - st.start) / (span || 1);
+    const box = w.weeklyPlotBox(cv, st);
+    const clientX = box.left + box.padL + box.iw * (idx - st.start) / (span || 1);
     cv.dispatchEvent(new w.MouseEvent("mousemove", { clientX, bubbles: true }));
     await flush();
     const row = rows[idx];
@@ -702,7 +674,20 @@ if (scenario === "edge_interactions") {
   await flush();
   const afterPanOutside = { range: st.range, start: st.start, end: st.end };
   w.dispatchEvent(new w.MouseEvent("mouseup", { bubbles: true }));
-  const afterMouseUp = { dragging: !!st.drag };
+  await flush();
+  const afterMouseUp = {
+    dragging: !!st.drag,
+    crosshairOn: st.crosshairOn,
+    hoverIdx: st.hoverIdx,
+    endRounded: Math.round(st.end),
+    ariaLabel: cv.getAttribute("aria-label"),
+  };
+
+  // A4: window blur 必須清除進行中的 drag 與 pinch
+  cv.dispatchEvent(new w.MouseEvent("mousedown", { button: 0, clientX: 300, bubbles: true }));
+  const draggingBeforeBlur = !!st.drag;
+  w.dispatchEvent(new w.Event("blur"));
+  const afterBlurDrag = { before: draggingBeforeBlur, after: !!st.drag };
 
   // 1-F: 單指垂直捲動 (locked==="v") 早退不改 hoverIdx/readout,且水平不可取消事件不報錯
   w.setWeeklyRange("8y");
@@ -729,12 +714,57 @@ if (scenario === "edge_interactions") {
   };
   cv.dispatchEvent(makeTouchEv("touchend", []));
 
-  // 水平不可取消 touchmove 測試 (cancelable=false 不拋且不呼叫 preventDefault)
+  // C2: 水平單指、雙指 touchstart 與雙指 touchmove 的 preventDefault spy(非 cancelable 不得呼叫;cancelable 控制組必呼叫)
+  const makeSpiedTouch = (type, touches, cancelable) => {
+    const ev = makeTouchEv(type, touches, cancelable);
+    let called = false;
+    const orig = ev.preventDefault.bind(ev);
+    ev.preventDefault = () => { called = true; orig(); };
+    return { ev, wasCalled: () => called };
+  };
+
   cv.dispatchEvent(makeTouchEv("touchstart", [{ clientX: 300, clientY: 100 }]));
-  let nonCancelableThrew = false;
-  const evNonCancel = makeTouchEv("touchmove", [{ clientX: 250, clientY: 100 }], false);
-  try { cv.dispatchEvent(evNonCancel); } catch (e) { nonCancelableThrew = true; }
+  const hNonCancel = makeSpiedTouch("touchmove", [{ clientX: 250, clientY: 100 }], false);
+  cv.dispatchEvent(hNonCancel.ev);
   cv.dispatchEvent(makeTouchEv("touchend", []));
+
+  cv.dispatchEvent(makeTouchEv("touchstart", [{ clientX: 300, clientY: 100 }]));
+  const hCancel = makeSpiedTouch("touchmove", [{ clientX: 250, clientY: 100 }], true);
+  cv.dispatchEvent(hCancel.ev);
+  cv.dispatchEvent(makeTouchEv("touchend", []));
+
+  const pStartNonCancel = makeSpiedTouch("touchstart", [
+    { clientX: 600, clientY: 150 },
+    { clientX: 700, clientY: 150 },
+  ], false);
+  cv.dispatchEvent(pStartNonCancel.ev);
+  const pMoveNonCancel = makeSpiedTouch("touchmove", [
+    { clientX: 550, clientY: 150 },
+    { clientX: 750, clientY: 150 },
+  ], false);
+  cv.dispatchEvent(pMoveNonCancel.ev);
+  cv.dispatchEvent(makeTouchEv("touchend", []));
+
+  const pStartCancel = makeSpiedTouch("touchstart", [
+    { clientX: 600, clientY: 150 },
+    { clientX: 700, clientY: 150 },
+  ], true);
+  cv.dispatchEvent(pStartCancel.ev);
+  const pMoveCancel = makeSpiedTouch("touchmove", [
+    { clientX: 550, clientY: 150 },
+    { clientX: 750, clientY: 150 },
+  ], true);
+  cv.dispatchEvent(pMoveCancel.ev);
+  cv.dispatchEvent(makeTouchEv("touchend", []));
+
+  const touchPreventSpy = {
+    horizNonCancelCalled: hNonCancel.wasCalled(),
+    horizCancelCalled: hCancel.wasCalled(),
+    pinchStartNonCancelCalled: pStartNonCancel.wasCalled(),
+    pinchStartCancelCalled: pStartCancel.wasCalled(),
+    pinchMoveNonCancelCalled: pMoveNonCancel.wasCalled(),
+    pinchMoveCancelCalled: pMoveCancel.wasCalled(),
+  };
 
   // 1-G: 縮放 (zoomWeekly 與雙指 pinch) 把 hoverIdx 夾回可視區並重寫讀數與 aria-label
   w.setWeeklyRange("8y");
@@ -783,11 +813,133 @@ if (scenario === "edge_interactions") {
     ariaLabel: cv.getAttribute("aria-label"),
   };
 
+  // A4: pinch 中 window blur 清除 st.pinch
+  cv.dispatchEvent(makeTouchEv("touchstart", [
+    { clientX: 600, clientY: 150 },
+    { clientX: 700, clientY: 150 },
+  ]));
+  const pinchingBeforeBlur = !!st.pinch;
+  w.dispatchEvent(new w.Event("blur"));
+  const afterBlurPinch = { before: pinchingBeforeBlur, after: !!st.pinch };
+
+  // A5: 刷新時保留全段手動線性刻度與手動縮放視窗
+  const bar = el("chartbar");
+  bar.querySelector('[data-range="all"]').click();
+  await flush();
+  const allAutoScale = st.scale;
+  bar.querySelector('[data-scale="linear"]').click();
+  await flush();
+  await w.checkWeekly(true);
+  await flush();
+  const afterReloadAllLinear = { allAutoScale, range: st.range, scale: st.scale };
+
+  w.setWeeklyRange("8y");
+  w.setWeeklyScale("log");
+  w.zoomWeekly(0.5, 0.5);
+  await flush();
+  const beforeReloadManual = { range: st.range, scale: st.scale, start: st.start, end: st.end };
+  await w.checkWeekly(true);
+  await flush();
+  const afterReloadManual = { range: st.range, scale: st.scale, start: st.start, end: st.end };
+
+  // E1 / E2 / E3 / E4: 無障礙同步與效能快取驗證
+  w.setWeeklyRange("8y");
+  await flush();
+  const liveEl = el("chartlive");
+  liveEl.textContent = "";
+
+  // E2: 滑鼠移動與觸控不寫 #chartlive
+  cv.dispatchEvent(new w.MouseEvent("mousemove", { clientX: 300, bubbles: true }));
+  await flush();
+  const liveAfterMouse = liveEl.textContent;
+  cv.dispatchEvent(makeTouchEv("touchstart", [{ clientX: 320, clientY: 100 }]));
+  await flush();
+  const ariaAfterTouchStart = cv.getAttribute("aria-label");
+  const dateAfterTouchStart = rows[st.hoverIdx][0];
+  const liveAfterTouch = liveEl.textContent;
+  cv.dispatchEvent(makeTouchEv("touchend", []));
+
+  // E1: 拖曳中 aria-label 與當前 hoverIdx 同步(不晚一幀),且 mouseleave 清除目前檢視
+  cv.dispatchEvent(new w.MouseEvent("mousedown", { button: 0, clientX: 300, bubbles: true }));
+  let rectCallsDuringDrag = 0;
+  const origGetRect = cv.getBoundingClientRect.bind(cv);
+  cv.getBoundingClientRect = () => { rectCallsDuringDrag++; return origGetRect(); };
+  w.dispatchEvent(new w.MouseEvent("mousemove", { clientX: 360, bubbles: true }));
+  const dragHoverDate = rows[st.hoverIdx][0];
+  const dragAria = cv.getAttribute("aria-label");
+  // 第二次以後移動不再呼叫 syncWeeklyControls(已為 range===null)
+  let pressedWrites = 0;
+  const rangeBtn = bar.querySelector('[data-range="8y"]');
+  const origBtnSetAttr = rangeBtn.setAttribute.bind(rangeBtn);
+  rangeBtn.setAttribute = (k, v) => { if (k === "aria-pressed") pressedWrites++; return origBtnSetAttr(k, v); };
+  w.dispatchEvent(new w.MouseEvent("mousemove", { clientX: 400, bubbles: true }));
+  w.dispatchEvent(new w.MouseEvent("mousemove", { clientX: 420, bubbles: true }));
+  rangeBtn.setAttribute = origBtnSetAttr;
+  cv.getBoundingClientRect = origGetRect;
+  w.dispatchEvent(new w.MouseEvent("mouseup", { bubbles: true }));
+
+  // E1: 鍵盤檢視後 mouseleave 必須清除 aria-label 的「目前檢視」,同時驗證 E2 鍵盤寫入 #chartlive
+  cv.dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+  await flush();
+  const liveAfterKey = liveEl.textContent;
+  const keyDate = rows[st.hoverIdx][0];
+  cv.dispatchEvent(new w.MouseEvent("mouseleave", { bubbles: false }));
+  await flush();
+  const ariaAfterLeave = cv.getAttribute("aria-label");
+
+  // E1 快取: 相同狀態重呼 updateWeeklyAria 不重寫 setAttribute
+  let ariaWrites = 0;
+  const origCvSetAttr = cv.setAttribute.bind(cv);
+  cv.setAttribute = (k, v) => { if (k === "aria-label") ariaWrites++; return origCvSetAttr(k, v); };
+  w.updateWeeklyAria();
+  w.updateWeeklyAria();
+  cv.setAttribute = origCvSetAttr;
+
+  // E3: 同尺寸重繪不重設 canvas width/height
+  const wDesc = Object.getOwnPropertyDescriptor(w.HTMLCanvasElement.prototype, "width");
+  const hDesc = Object.getOwnPropertyDescriptor(w.HTMLCanvasElement.prototype, "height");
+  let resizeWrites = 0;
+  Object.defineProperty(cv, "width", {
+    get() { return wDesc.get.call(this); },
+    set(v) { resizeWrites++; return wDesc.set.call(this, v); },
+    configurable: true,
+  });
+  Object.defineProperty(cv, "height", {
+    get() { return hDesc.get.call(this); },
+    set(v) { resizeWrites++; return hDesc.set.call(this, v); },
+    configurable: true,
+  });
+  w.drawWeeklyChart();
+  w.drawWeeklyChart();
+  delete cv.width;
+  delete cv.height;
+
+  // E4: 同 idx 不重建 #chartreadout.innerHTML
+  const roEl = el("chartreadout");
+  const roDesc = Object.getOwnPropertyDescriptor(w.Element.prototype, "innerHTML");
+  let readoutWrites = 0;
+  Object.defineProperty(roEl, "innerHTML", {
+    get() { return roDesc.get.call(this); },
+    set(v) { readoutWrites++; return roDesc.set.call(this, v); },
+    configurable: true,
+  });
+  w.renderWeeklyReadout(st.hoverIdx);
+  w.renderWeeklyReadout(st.hoverIdx);
+  delete roEl.innerHTML;
+
   out.edge = {
     beforeWheel, afterHoriz, afterDiag, afterVert,
     beforeDrag, afterJitter, afterLeaveWhileDrag, afterPanOutside, afterMouseUp,
-    idxAfterTouchStart, roAfterTouchStart, afterTouchVert, nonCancelableThrew,
+    afterBlurDrag, afterBlurPinch,
+    idxAfterTouchStart, roAfterTouchStart, afterTouchVert, touchPreventSpy,
     afterZoomClamp, afterPinchClamp,
+    afterReloadAllLinear, beforeReloadManual, afterReloadManual,
+    a11yPerf: {
+      liveAfterMouse, liveAfterTouch, liveAfterKey, keyDate,
+      ariaAfterTouchStart, dateAfterTouchStart,
+      dragHoverDate, dragAria, ariaAfterLeave,
+      ariaWrites, resizeWrites, rectCallsDuringDrag, pressedWrites, readoutWrites,
+    },
   };
 }
 

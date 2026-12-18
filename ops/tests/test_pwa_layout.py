@@ -833,9 +833,9 @@ def _css_rules(css: str) -> list[tuple[str, str]]:
 
 
 def _prop(block: str, prop: str) -> str | None:
-    """從單一 CSS 宣告區塊讀出某個屬性的值(精確比對屬性名,避免 border-color 誤撞 color)。"""
-    m = re.search(r"(?:^|;)\s*" + re.escape(prop) + r"\s*:\s*([^;]+)", block)
-    return m.group(1).strip() if m else None
+    """從單一 CSS 宣告區塊讀出某個屬性的最後一個生效值(精確比對屬性名,避免 border-color 誤撞 color)。"""
+    matches = re.findall(r"(?:^|;)\s*" + re.escape(prop) + r"\s*:\s*([^;]+)", block)
+    return matches[-1].strip() if matches else None
 
 
 def test_rose_and_oddrow_meet_wcag_aa_and_four_stops_stay_monotonically_darker(css: str) -> None:
@@ -896,27 +896,30 @@ def test_interactive_controls_share_unified_hover_active_focus_states(css: str) 
     surf = _rgba(_token(css, "--surf"))[:3]
     surf2 = _rgba(_token(css, "--surf2"))[:3]
 
-    # 1) :focus-visible 2px 外框
+    # 1) :focus-visible 2px 外框 —— 每個可聚焦元素各自必須被通過 ≥2px 且對比 ≥3:1 的規則覆蓋(C5)
     fv_rules = [(sel, body) for sel, body in rules if sel.endswith(":focus-visible")]
     assert fv_rules, "找不到 :focus-visible 規則 —— 鍵盤使用者沒有焦點外框"
-    covered_tags: set[str] = set()
-    has_2px_outline = False
+    valid_outline_tags: set[str] = set()
     for sel, body in fv_rules:
         m_where = re.fullmatch(r":where\(([^)]+)\):focus-visible", sel)
-        if m_where:
-            covered_tags |= {t.strip() for t in m_where.group(1).split(",")}
-        else:
-            covered_tags.add(sel.removesuffix(":focus-visible").strip())
+        tags = (
+            {t.strip() for t in m_where.group(1).split(",")}
+            if m_where
+            else {sel.removesuffix(":focus-visible").strip()}
+        )
         outline = _prop(body, "outline") or ""
         m_w = re.search(r"(\d+(?:\.\d+)?)px", outline)
         m_c = re.search(r"(var\(--[\w-]+\)|#[0-9a-fA-F]{6}|rgba?\([^)]+\))", outline)
         if m_w and float(m_w.group(1)) >= 2.0 and m_c:
             col = _over(css, m_c.group(1), surf2)
             if _contrast(col, surf2) >= 3.0 and _contrast(col, surf) >= 3.0:
-                has_2px_outline = True
-    missing_fv = sorted({"a", "button", "summary", "input", "canvas"} - covered_tags)
-    assert not missing_fv, f":focus-visible 漏掉可聚焦元素:{missing_fv}"
-    assert has_2px_outline, ":focus-visible 缺少 ≥2px 且具足量對比(≥3:1)的 outline"
+                valid_outline_tags |= tags
+        elif outline.strip() == "none" or (m_w and float(m_w.group(1)) < 2.0):
+            valid_outline_tags -= tags
+    missing_fv = sorted({"a", "button", "summary", "input", "canvas"} - valid_outline_tags)
+    assert not missing_fv, (
+        f":focus-visible 以下可聚焦元素缺少 ≥2px 且具足量對比(≥3:1)的 outline:{missing_fv}"
+    )
 
     # 2) 按鈕與膠囊:共用 var(--teal) hover 邊框 + :active 按壓回饋
     for ctrl in ("#refresh", ".cpill", ".fine button"):

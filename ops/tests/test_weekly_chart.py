@@ -1,12 +1,13 @@
-"""週線互動圖資料管線 —— publish_pwa._publish_weekly / weekly_chart_payload。
+"""週線互動圖資料管線 —— publish_pwa._publish_weekly / weekly_chart_payload 與線上健檢。
 
-釘住階段 3 規格的六個不變量:
-  1. 結構緊湊(陣列的陣列 + columns 表頭 + generated_at + note)且嚴格 JSON(allow_nan=False),大小 < 150 KB
-  2. 週界以 UTC 週一到週日分組:跨年不拆週、週中/週五假日取最後交易日、不出現週六/週日
-  3. VIX 該週高點取日內 HIGH,不是最高收盤(HIGH 缺漏才退回 CLOSE)
-  4. monthly 現金水位直接呼叫 engine.py 且不 shift,與 engine 對 fixtures 逐月完全相等
-  5. 截斷未來資料不改變過去週與月(無前視)
-  6. weekly 失敗時 sp/vix 兩份既有鏡像照樣發布,且 main() 只有在全敗時才回非零
+釘住週線管線規格的核心不變量:
+  - 結構緊湊(陣列的陣列 + columns 表頭 + generated_at + note)且嚴格 JSON(allow_nan=False),大小 < 150 KB,欄位與 index.html 對帳
+  - 週界以 UTC 週一到週日分組並取 S&P 與 VIX 共同交易日:跨年不拆週、假日不混入隔日 VIX、不出現週六/週日
+  - VIX 該週高點取截至該共同交易日的日內 HIGH,不是最高收盤(HIGH 缺漏才退回 CLOSE)
+  - monthly 現金水位直接呼叫 engine.py 且不 shift,與 engine 對 fixtures 逐月完全相等
+  - 截斷未來資料不改變過去週與月(無前視)
+  - weekly 失敗時 sp/vix 兩份既有鏡像照樣發布,且 main() 只有在全敗時才回非零
+  - check_published_weekly 以消費端嚴格判準驗證並接入 run_all(),獨立於 mirror_is_serving()
 """
 
 from __future__ import annotations
@@ -84,8 +85,8 @@ def test_weekly_chart_structure_strict_json_and_size(
     assert data["generated_at"] == "2026-08-05T12:00:00+00:00"
     assert "月水位由月頻引擎算出，週線只供圖表脈絡，不改變現金水位" in data["note"]
 
-    assert data["weekly"]["columns"] == ["date", "sp_close", "vix_close", "vix_high"]
-    assert data["monthly"]["columns"] == ["ym", "cash", "mom_cash", "vix_cash"]
+    assert data["weekly"]["columns"] == list(publish_pwa.WEEKLY_COLUMNS)
+    assert data["monthly"]["columns"] == list(publish_pwa.MONTHLY_COLUMNS)
 
     w_rows = data["weekly"]["rows"]
     m_rows = data["monthly"]["rows"]
@@ -128,11 +129,11 @@ def test_publish_weekly_rejects_nan_with_allow_nan_false(
         "generated_at": "2026-08-05T00:00:00+00:00",
         "note": publish_pwa.WEEKLY_NOTE,
         "weekly": {
-            "columns": ["date", "sp_close", "vix_close", "vix_high"],
+            "columns": list(publish_pwa.WEEKLY_COLUMNS),
             "rows": [["2026-08-05", float("nan"), 16.5, 16.65]],
         },
         "monthly": {
-            "columns": ["ym", "cash", "mom_cash", "vix_cash"],
+            "columns": list(publish_pwa.MONTHLY_COLUMNS),
             "rows": [["2026-08", 0.0, 0.0, 0.0]],
         },
     }
@@ -480,6 +481,65 @@ def test_weekly_drops_non_positive_vix_close_and_clamps_high_to_close() -> None:
     )
 
 
+def test_weekly_uses_common_trading_day_on_holiday_and_all_weeks_match_daily_closes(
+    sp_daily: pd.DataFrame, vix_daily: pd.DataFrame
+) -> None:
+    """A1: 每週只取 S&P 與 VIX 共同交易日;2026-06-18/19 假日截斷不變,且全段 1900+ 週逐日對帳。"""
+    full = publish_pwa.weekly_chart_payload(sp_daily, vix_daily)["weekly"]["rows"]
+    assert len(full) > 1900, f"預期超過 1900 週,實際 {len(full)}"
+
+    # 1) 2026-06-18/19 Juneteenth 情境:06-19 美股休市但 VIX 有 16.78,該週收盤必須是 06-18 的 16.4
+    cut = "2026-06-18"
+    sp_cut = sp_daily[sp_daily["date"] <= cut].copy()
+    vix_cut = vix_daily[vix_daily["DATE"] <= cut].copy()
+    trunc = publish_pwa.weekly_chart_payload(sp_cut, vix_cut)["weekly"]["rows"]
+
+    full_by_date = {r[0]: r for r in full}
+    trunc_by_date = {r[0]: r for r in trunc}
+    assert "2026-06-18" in full_by_date and "2026-06-18" in trunc_by_date
+    assert full_by_date["2026-06-18"] == trunc_by_date["2026-06-18"], (
+        f"截斷至 2026-06-18 前後該週竟不一致: full={full_by_date['2026-06-18']} "
+        f"vs trunc={trunc_by_date['2026-06-18']}"
+    )
+    assert full_by_date["2026-06-18"][2] == pytest.approx(16.4, abs=1e-2)
+
+    # 2) 全段每一週(1900+ 週)逐一對帳:sp_close == sp_daily[date].close, vix_close == vix_daily[date].CLOSE
+    sp_map = (
+        sp_daily.assign(d=pd.to_datetime(sp_daily["date"], utc=True).dt.strftime("%Y-%m-%d"))
+        .groupby("d")["close"]
+        .last()
+        .round(2)
+        .to_dict()
+    )
+    vix_map = (
+        vix_daily.assign(d=pd.to_datetime(vix_daily["DATE"], utc=True).dt.strftime("%Y-%m-%d"))
+        .groupby("d")["CLOSE"]
+        .last()
+        .round(2)
+        .to_dict()
+    )
+    for dt, sc, vc, vh in full:
+        assert dt in sp_map, f"週線日期 {dt} 不在 sp_daily 裡"
+        assert dt in vix_map, f"週線日期 {dt} 不在 vix_daily 裡"
+        assert sc == pytest.approx(sp_map[dt], abs=1e-6), f"{dt} sp_close {sc} != {sp_map[dt]}"
+        assert vc == pytest.approx(vix_map[dt], abs=1e-6), f"{dt} vix_close {vc} != {vix_map[dt]}"
+        assert vh >= vc, f"{dt} vix_high {vh} < vix_close {vc}"
+
+    # 3) 合成假日情境:週五 S&P 休市但 VIX 有更高盤中高點 → 不得混入週五的 CLOSE 或 HIGH
+    sp_h = pd.DataFrame({
+        "date": ["2026-06-15", "2026-06-18"],
+        "close": [7550.0, 7500.58],
+    })
+    vix_h = pd.DataFrame({
+        "DATE": ["2026-06-15", "2026-06-18", "2026-06-19"],
+        "CLOSE": [16.2, 16.4, 16.78],
+        "HIGH": [18.84, 17.6, 25.0],
+    })
+    assert publish_pwa.weekly_chart_payload(sp_h, vix_h)["weekly"]["rows"] == [
+        ["2026-06-18", 7500.58, 16.4, 18.84]
+    ]
+
+
 # --------------------------------------------------------------------------
 # 8. 4-A: 線上健檢 check_published_weekly(獨立、不併入 mirror_is_serving)
 # --------------------------------------------------------------------------
@@ -516,11 +576,11 @@ def _healthy_weekly_payload(
         "generated_at": f"{last_day}T03:00:00+00:00",
         "note": publish_pwa.WEEKLY_NOTE,
         "weekly": {
-            "columns": ["date", "sp_close", "vix_close", "vix_high"] if wk_cols is None else wk_cols,
+            "columns": list(publish_pwa.WEEKLY_COLUMNS) if wk_cols is None else wk_cols,
             "rows": w_rows,
         },
         "monthly": {
-            "columns": ["ym", "cash", "mom_cash", "vix_cash"] if mo_cols is None else mo_cols,
+            "columns": list(publish_pwa.MONTHLY_COLUMNS) if mo_cols is None else mo_cols,
             "rows": m_rows,
         },
     }
@@ -583,17 +643,128 @@ def test_weekly_health_check_fails_on_http_error_bad_schema_truncation_and_netwo
     assert len(net) == 1 and net[0].failed and "讀取失敗" in net[0].detail
 
 
+def test_weekly_health_check_validates_rows_with_consumer_rules_and_future_date(monkeypatch) -> None:
+    """A2: check_published_weekly 必須用消費端 parseWeeklyChart 的尺逐列驗證,並擋未來日期(> today+1)。"""
+    cfg = _weekly_cfg()
+    # 控制組:好資料回 OK
+    assert _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(0)))).status == hc.OK
+
+    # 1) 緊湊日期 "20261218" 與無效日曆日期 "2026-02-30" → FAIL(對照組為標準 YYYY-MM-DD)
+    compact_today = hc.today_utc().strftime("%Y%m%d")
+    assert _run_weekly_hc(
+        monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(last_date_override=compact_today)))
+    ).failed
+    assert _run_weekly_hc(
+        monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(last_date_override="2026-02-30")))
+    ).failed
+
+    # 2) 非最後一列(中間舊列)壞日期 / 壞數值 / bool → FAIL
+    for bad_w_row in (
+        ["2026-99-99", 5000.0, 18.0, 20.0],
+        ["2026-01-09", None, 18.0, 20.0],
+        ["2026-01-09", True, 18.0, 20.0],
+        ["2026-01-09", 5000.0, 0.0, 20.0],
+        ["2026-01-09", 5000.0, 18.0, -5.0],
+        ["2026-01-09", "5000", 18.0, 20.0],
+    ):
+        p = _healthy_weekly_payload(0)
+        p["weekly"]["rows"][5] = bad_w_row
+        res = _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(200, json.dumps(p)))
+        assert res.failed, f"壞週線列 {bad_w_row!r} 竟回 {res.status}: {res.detail}"
+
+    # 3) monthly.rows 壞月份(00/13/無連字號)與壞數值(None/bool/<0/>1/str) → FAIL
+    for bad_m_row in (
+        ["2026-13", 0.3, 0.3, 0.0],
+        ["2026-00", 0.3, 0.3, 0.0],
+        ["202608", 0.3, 0.3, 0.0],
+        ["2026-08", None, 0.0, 0.0],
+        ["2026-08", False, 0.0, 0.0],
+        ["2026-08", -0.1, 0.0, 0.0],
+        ["2026-08", 0.3, 1.2, 0.0],
+        ["2026-08", "0.3", 0.0, 0.0],
+    ):
+        p = _healthy_weekly_payload(0)
+        p["monthly"]["rows"][5] = bad_m_row
+        res = _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(200, json.dumps(p)))
+        assert res.failed, f"壞月列 {bad_m_row!r} 竟回 {res.status}: {res.detail}"
+
+    # 4) 未來日期邊界:today + 1 天允許(OK),today + 2 天與遠未來必須 FAIL
+    tomorrow = (hc.today_utc() + timedelta(days=1)).isoformat()
+    day_after = (hc.today_utc() + timedelta(days=2)).isoformat()
+    assert _run_weekly_hc(
+        monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(last_date_override=tomorrow)))
+    ).status == hc.OK
+    fut2 = _run_weekly_hc(
+        monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(last_date_override=day_after)))
+    )
+    assert fut2.failed and "未來" in fut2.detail
+    fut99 = _run_weekly_hc(
+        monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(last_date_override="2099-01-01")))
+    )
+    assert fut99.failed and "未來" in fut99.detail
+
+
 def test_weekly_health_check_is_independent_of_mirror_is_serving_and_wired_in_run_all(monkeypatch) -> None:
-    """weekly 失敗不得影響 mirror_is_serving()(不得讓代理鏈變紅),且 run_all 必須呼叫它。"""
+    """C4: 行為測試 run_all() 確實納入 check_published_weekly 結果,且 weekly FAIL 不影響 mirror_ok。"""
     cfg = _weekly_cfg()
     broken = _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(500, "boom"))
     assert broken.failed
     assert hc.mirror_is_serving([broken]), "週線圖失敗竟讓 mirror_is_serving() 回 False"
     assert not broken.name.startswith("PWA 資料鏡像"), f"名稱撞進鏡像族:{broken.name!r}"
 
-    src = (OPS_ROOT / "src" / "health_check.py").read_text(encoding="utf-8")
-    body = src.split("def run_all()", 1)[1].split("\ndef ", 1)[0]
-    assert "check_published_weekly(cfg)" in body, "check_published_weekly() 沒有被 run_all() 呼叫"
+    sentinel = hc.Result("PWA 週線圖", hc.FAIL, "weekly-sentinel")
+    seen_mirror_ok: list[bool] = []
+    monkeypatch.setattr(hc, "load_config", lambda: cfg)
+    monkeypatch.setattr(hc, "check_sources_reachable", lambda c: [])
+    monkeypatch.setattr(hc, "check_freshness", lambda c, down: [])
+    monkeypatch.setattr(hc, "check_sanity", lambda c, down: [])
+    monkeypatch.setattr(hc, "check_column_degradation", lambda c: [])
+    monkeypatch.setattr(
+        hc,
+        "check_published_mirror",
+        lambda c: [hc.Result("PWA 資料鏡像 · S&P", hc.OK, "ok")],
+    )
+    monkeypatch.setattr(hc, "check_published_signals", lambda c: [])
+    monkeypatch.setattr(hc, "check_published_weekly", lambda c: [sentinel])
+
+    def _spy_proxies(c, *, mirror_ok: bool):
+        seen_mirror_ok.append(mirror_ok)
+        return []
+
+    monkeypatch.setattr(hc, "check_proxies", _spy_proxies)
+    monkeypatch.setattr(hc, "check_pwa_deploy", lambda c: [])
+    monkeypatch.setattr(hc, "check_worker", lambda c: [])
+
+    all_results = hc.run_all()
+    assert sentinel in all_results, f"run_all() 未把 check_published_weekly 的結果併入回傳清單:{all_results}"
+    assert seen_mirror_ok == [True], f"weekly FAIL 不得把 check_proxies 的 mirror_ok 推成 False:{seen_mirror_ok}"
+
+
+def test_index_html_parse_weekly_columns_match_publish_pwa() -> None:
+    """B3: index.html parseWeeklyChart() 驗證的欄位名必須與 publish_pwa.WEEKLY_COLUMNS/MONTHLY_COLUMNS 一致。"""
+    html = INDEX.read_text(encoding="utf-8")
+    m = re.search(r"function parseWeeklyChart\([^)]*\)\{(.*?)\n\}", html, re.S)
+    assert m, "index.html 找不到 parseWeeklyChart()"
+    body = m.group(1)
+
+    wk_got = [
+        col
+        for idx, col in sorted(
+            ((int(i), c) for i, c in re.findall(r'wk\.columns\[(\d+)\]\s*!==\s*"([^"]+)"', body))
+        )
+    ]
+    mo_got = [
+        col
+        for idx, col in sorted(
+            ((int(i), c) for i, c in re.findall(r'mo\.columns\[(\d+)\]\s*!==\s*"([^"]+)"', body))
+        )
+    ]
+    assert tuple(wk_got) == publish_pwa.WEEKLY_COLUMNS, (
+        f"index.html parseWeeklyChart weekly 欄位 {wk_got} != publish_pwa {publish_pwa.WEEKLY_COLUMNS}"
+    )
+    assert tuple(mo_got) == publish_pwa.MONTHLY_COLUMNS, (
+        f"index.html parseWeeklyChart monthly 欄位 {mo_got} != publish_pwa {publish_pwa.MONTHLY_COLUMNS}"
+    )
 
 
 def test_config_weekly_url_matches_index_html() -> None:

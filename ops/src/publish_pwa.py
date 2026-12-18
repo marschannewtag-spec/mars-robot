@@ -65,6 +65,9 @@ SP_MONTHLY = "sp_monthly.json"
 VIX_DAILY = "vix_daily.csv"
 WEEKLY_CHART = "weekly_chart.json"
 
+WEEKLY_COLUMNS: tuple[str, ...] = ("date", "sp_close", "vix_close", "vix_high")
+MONTHLY_COLUMNS: tuple[str, ...] = ("ym", "cash", "mom_cash", "vix_cash")
+
 # 週線互動圖資料起點:對齊 VIX 起始月(1990-01)與引擎 440 個月黃金窗口。
 WEEKLY_START = "1990-01"
 WEEKLY_START_DATE = "1990-01-01"
@@ -192,41 +195,48 @@ def weekly_chart_payload(
 
     weekly_rows: list[list[str | float]] = []
     if len(sp) and len(vix):
-        # 週資料一律截到 min(S&P 最後日, VIX 最後日),保證每列兩邊都是已收盤資料且日期一致,
-        # 不讓 S&P 多出一天的盤中/較新收盤掛上前一天的 VIX 收盤。
-        common_end = min(
-            sp["date"].dt.normalize().max(),
-            vix["DATE"].dt.normalize().max(),
-        )
-        sp = sp[sp["date"].dt.normalize() <= common_end]
-        vix = vix[vix["DATE"].dt.normalize() <= common_end]
+        # 每週只取 S&P 與 VIX 兩邊都有的共同交易日作為週列收盤日,避免美股假日週五
+        # (如 2026-06-19 Juneteenth)把隔日 VIX 收盤掛在 S&P 前一日上並破壞無前視。
+        # 共同交易日交集同時涵蓋尾端 min(S&P 最後日, VIX 最後日) 截斷。
+        sp["day"] = sp["date"].dt.normalize()
+        vix["day"] = vix["DATE"].dt.normalize()
+        sp_d = sp.groupby("day", sort=True)["close"].last()
+        vix_close_d = vix.groupby("day", sort=True)["CLOSE"].last()
+        vix_high_d = vix.groupby("day", sort=True)["HIGH"].max()
 
-    if len(sp) and len(vix):
-        sp["week"] = _utc_week_start(sp["date"])
-        sp_g = sp.groupby("week", sort=True)
-        sp_w = pd.DataFrame({
-            "date": sp_g["date"].last().dt.strftime("%Y-%m-%d"),
-            "sp_close": sp_g["close"].last().round(2),
-        })
+        common_days = sp_d.index.intersection(vix_close_d.index)
+        if len(common_days):
+            common_df = pd.DataFrame({"day": common_days})
+            common_df["week"] = _utc_week_start(common_df["day"])
+            last_day_by_week = common_df.groupby("week", sort=True)["day"].max()
 
-        vix["week"] = _utc_week_start(vix["DATE"])
-        vix_g = vix.groupby("week", sort=True)
-        vix_w = pd.DataFrame({
-            "vix_close": vix_g["CLOSE"].last().round(2),
-            "vix_high": vix_g["HIGH"].max().round(2),
-        })
+            vix_w_df = pd.DataFrame({
+                "day": vix_high_d.index,
+                "week": _utc_week_start(pd.Series(vix_high_d.index)).to_numpy(),
+                "HIGH": vix_high_d.to_numpy(),
+            })
+            vix_w_df["cutoff"] = vix_w_df["week"].map(last_day_by_week)
+            vix_w_df = vix_w_df[
+                vix_w_df["cutoff"].notna() & (vix_w_df["day"] <= vix_w_df["cutoff"])
+            ]
+            vix_high_w = vix_w_df.groupby("week", sort=True)["HIGH"].max().round(2)
 
-        merged = sp_w.join(vix_w, how="inner").sort_index()
-        merged = merged[merged["date"] >= WEEKLY_START_DATE]
-        weekly_rows = [
-            [str(d), float(sc), float(vc), float(vh)]
-            for d, sc, vc, vh in zip(
-                merged["date"],
-                merged["sp_close"],
-                merged["vix_close"],
-                merged["vix_high"],
-            )
-        ]
+            merged = pd.DataFrame({
+                "date": last_day_by_week.dt.strftime("%Y-%m-%d"),
+                "sp_close": last_day_by_week.map(sp_d).round(2),
+                "vix_close": last_day_by_week.map(vix_close_d).round(2),
+                "vix_high": vix_high_w.reindex(last_day_by_week.index),
+            }).sort_index()
+            merged = merged[merged["date"] >= WEEKLY_START_DATE]
+            weekly_rows = [
+                [str(d), float(sc), float(vc), float(vh)]
+                for d, sc, vc, vh in zip(
+                    merged["date"],
+                    merged["sp_close"],
+                    merged["vix_close"],
+                    merged["vix_high"],
+                )
+            ]
 
     monthly_rows: list[list[str | float]] = []
     if len(sp_daily) and len(vix_daily):
@@ -248,11 +258,11 @@ def weekly_chart_payload(
         "generated_at": stamp,
         "note": WEEKLY_NOTE,
         "weekly": {
-            "columns": ["date", "sp_close", "vix_close", "vix_high"],
+            "columns": list(WEEKLY_COLUMNS),
             "rows": weekly_rows,
         },
         "monthly": {
-            "columns": ["ym", "cash", "mom_cash", "vix_cash"],
+            "columns": list(MONTHLY_COLUMNS),
             "rows": monthly_rows,
         },
     }
@@ -363,7 +373,7 @@ def main() -> int:
         print(f"[warn] {name} 鏡像沒有更新:{msg}", file=sys.stderr)
     # 只有【全部都失敗】才回非零。只要有任何一份成功仍然回 0,因為成功的那一份
     # 真的更新了 —— 把它報成失敗會讓 workflow 的 log 看起來像什麼都沒做。
-    # 真正的「舊版有多舊」由健檢的 `PWA 資料鏡像` 兩項分別報告(讀線上那一份),
+    # 真正的「舊版有多舊」由健檢的 `PWA 資料鏡像`(S&P / VIX)與 `PWA 週線圖` 分別報告(讀線上那一份),
     # 所以這裡的 exit code 只負責描述這一步做了什麼,不負責判斷嚴重程度。
     return 1 if len(errors) == 3 else 0
 

@@ -70,21 +70,32 @@ def test_pine_constants_match_engine() -> None:
     assert (int(k["Z_LEN"]), int(k["SPIKE_LEN"])) == (36, 6)
 
 
-def test_pine_full_cash_color_matches_pwa_rose() -> None:
-    """4-E: Pine 100% 現金水位色碼必須與 index.html 的 --rose 同步。"""
+def test_pine_semantic_colors_match_pwa_four_tiers() -> None:
+    """B6: Pine 四階語意色(teal/amber/orange/rose)與 VIX 腿色碼必須與 index.html :root 同步。"""
     import re
 
     pine_src = pine_sim._read_pine()
-    m_pine = re.search(r"c\s*>=\s*1\.00\s*\?\s*(#[0-9a-fA-F]{6})", pine_src)
-    assert m_pine, "在 CashWeightGauge.pine 找不到 c >= 1.00 的色碼"
-
     html = (OPS_ROOT.parent / "index.html").read_text(encoding="utf-8")
-    m_rose = re.search(r"--rose\s*:\s*(#[0-9a-fA-F]{6})", html)
-    assert m_rose, "在 index.html 找不到 --rose 色碼"
 
-    assert m_pine.group(1).upper() == m_rose.group(1).upper(), (
-        f"Pine 100% 色碼 {m_pine.group(1)} 與 PWA --rose {m_rose.group(1)} 不同步"
-    )
+    def _pwa_token(name: str) -> str:
+        m = re.search(re.escape(name) + r"\s*:\s*(#[0-9a-fA-F]{6})", html)
+        assert m, f"在 index.html 找不到 {name} 色碼"
+        return m.group(1).upper()
+
+    checks = [
+        ("100% (--rose)", r"c\s*>=\s*1\.00\s*\?\s*(#[0-9a-fA-F]{6})", "--rose"),
+        ("66% (--orange)", r"c\s*>=\s*0\.66\s*\?\s*(#[0-9a-fA-F]{6})", "--orange"),
+        ("42% (--amber)", r"c\s*>=\s*0\.42\s*\?\s*(#[0-9a-fA-F]{6})", "--amber"),
+        (">0% (--amber)", r"c\s*>\s*0\.0\s*\?\s*(#[0-9a-fA-F]{6})", "--amber"),
+        ("0% (--teal)", r"c\s*>\s*0\.0\s*\?\s*#[0-9a-fA-F]{6}\s*:\s*(#[0-9a-fA-F]{6})", "--teal"),
+        ("VIX腿 (--teal)", r'"VIX領先腿%"\s*,\s*color\s*=\s*color\.new\(\s*(#[0-9a-fA-F]{6})', "--teal"),
+    ]
+    for label, pat, tok in checks:
+        m_pine = re.search(pat, pine_src, re.S)
+        assert m_pine, f"在 CashWeightGauge.pine 找不到 {label} 的色碼"
+        got = m_pine.group(1).upper()
+        want = _pwa_token(tok)
+        assert got == want, f"Pine {label} 色碼 {got} 與 PWA {tok} ({want}) 不同步"
 
 
 def test_pine_ladders_match_engine() -> None:

@@ -1,14 +1,13 @@
 """階段 4:週線互動圖 PWA 消費端契約與行為測試。
 
 在 jsdom 裡載入線上真的在跑的 `index.html`,透過 `weekly_chart_bridge.mjs`
-驗證六組規格不變量:
-  1. 失敗即靜默:404 / 壞 JSON / 結構錯 / 空資料 → 退回月圖(標「月頻檢視」)、無錯誤、上方讀數逐字不變
-  2. 週線正常:十字線讀數與 weekly 資料對得上(挑 3 個日期)、月色帶顏色 = riskColor(monthly cash)、cash=0 不畫
-  3. 新鮮度:一律顯示週線最後日期;週線月份早於上方讀數 → 琥珀色行出現;同月 → 不出現;缺月水位說「缺資料」不畫 0%
-  4. 硬邊界:圖的程式不寫任何核心讀數節點、不呼叫核心計算(照 test_pwa_regime_layer_does_not_touch_the_cash_number)
-  5. 互動與無障礙:區間切換(3年/8年/15年/全段預設對數)、線性/對數切換、鍵盤左右鍵逐週移動、縮放邊界、VIX 切換、n=1 不除零
-  6. 路徑與文件契約:OPS_WEEKLY 對齊 publish_pwa.py、CODEX.md §4.1 同步
-  7. 讀數列在窄螢幕不得把「現金 %」藏起來(CSS 靜態守衛;寬度實測在瀏覽器做)
+驗證下列規格不變量:
+  - 失敗即靜默:404 / 壞 JSON / 結構錯 / 空資料 / 單邊壞值 / 無效日曆日期 → 退回月圖(標「月頻檢視」)、無錯誤、上方讀數逐字不變
+  - 週線正常:十字線讀數與 weekly 資料對得上、月色帶顏色與透明度單調遞增且跳過 cash=0、Canvas 色票與 :root 對帳
+  - 新鮮度:必顯示週線最後日期;月份落後 / 逾 10 天 / 時點錯位 → #chartstale 出現;缺月水位說「缺資料」不畫 0%
+  - 硬邊界:圖的程式不寫任何核心讀數節點、不呼叫核心計算(照 test_pwa_regime_layer_does_not_touch_the_cash_number)
+  - 互動、無障礙與效能:區間/刻度重載保留、滾輪/拖曳/觸控/縮放邊界、鍵盤 aria-live 播報、同尺寸不重建 canvas、讀數列窄螢幕不隱藏現金 %
+  - 路徑與文件契約:OPS_WEEKLY 對齊 publish_pwa.py、WEEKLY_STALE_DAYS 對齊 config.yml、CODEX.md §4.1 同步
 """
 
 from __future__ import annotations
@@ -151,11 +150,15 @@ def test_monthly_bands_use_riskColor_and_skip_zero_cash(html: str, interactions_
     assert len(inter["drawnBands"]) >= 3, (
         f"全段歷史至少應有多種現金水位色階,實際只畫出 {inter['drawnBands']}"
     )
-    # 從 :root 的 --rose 解析 RGB,避免測試裡硬編第二份副本與 index.html 漂移
-    m_rose = re.search(r"--rose\s*:\s*#([0-9a-fA-F]{6})", html)
-    assert m_rose, "在 index.html 找不到 :root 的 --rose"
-    hx = m_rose.group(1)
-    rose_rgb = f"{int(hx[0:2], 16)},{int(hx[2:4], 16)},{int(hx[4:6], 16)}"
+    # 從 :root 解析 --rose 與 --teal RGB,避免測試裡硬編第二份副本與 index.html 漂移(B5)
+    def _root_rgb(token: str) -> str:
+        m = re.search(re.escape(token) + r"\s*:\s*#([0-9a-fA-F]{6})", html)
+        assert m, f"在 index.html 找不到 :root 的 {token}"
+        hx = m.group(1)
+        return f"{int(hx[0:2], 16)},{int(hx[2:4], 16)},{int(hx[4:6], 16)}"
+
+    rose_rgb = _root_rgb("--rose")
+    teal_rgb = _root_rgb("--teal")
 
     # 檢查 2008-10 (cash=1.0 -> rose) 與 2020-03 (cash=1.0 -> rose) 色帶真的出現在畫布上
     rose_band = next(p["expectedBandColor"] for p in inter["probes"] if p["monthly"]["cash"] == 1.0)
@@ -166,9 +169,37 @@ def test_monthly_bands_use_riskColor_and_skip_zero_cash(html: str, interactions_
     assert inter["riskColorOverflowMatchesFull"], "riskColor(>1) 回退色與 riskColor(1.0) 不一致"
     # cash=0 絕不能畫出 teal 色帶
     for c in inter["drawnBands"]:
-        assert not c.startswith("rgba(94,234,212,"), (
+        assert not c.startswith(f"rgba({teal_rgb},"), (
             f"cash=0 的月份不該畫背景色帶,卻出現 teal:{c}"
         )
+
+
+def test_weekly_canvas_colors_match_root_css_tokens(html: str) -> None:
+    """B4: 週線圖 Canvas 色票集中於 WEEKLY_COLORS 並與 :root CSS token 對帳,畫布繪圖函式不再硬編 hex。"""
+    m_obj = re.search(r"const WEEKLY_COLORS\s*=\s*\{([^}]+)\}", html, re.S)
+    assert m_obj, "找不到 WEEKLY_COLORS 常數物件"
+    colors = dict(re.findall(r'(\w+)\s*:\s*"([^"]+)"', m_obj.group(1)))
+
+    for key, tok in (("ink", "--ink"), ("text", "--text"), ("muted", "--muted"), ("faint", "--faint"), ("grid", "--track")):
+        m_tok = re.search(re.escape(tok) + r"\s*:\s*(#[0-9a-fA-F]{6}|rgba?\([^)]+\))", html)
+        assert m_tok, f"在 :root 找不到 {tok}"
+        assert colors.get(key, "").upper() == m_tok.group(1).upper(), (
+            f"WEEKLY_COLORS.{key}={colors.get(key)!r} 與 :root {tok}={m_tok.group(1)!r} 不同步"
+        )
+
+    # vixLine 的 RGB 應對齊 --muted
+    m_muted = re.search(r"--muted\s*:\s*#([0-9a-fA-F]{6})", html)
+    assert m_muted
+    hx = m_muted.group(1)
+    muted_rgb = f"{int(hx[0:2], 16)},{int(hx[2:4], 16)},{int(hx[4:6], 16)}"
+    assert colors.get("vixLine", "").startswith(f"rgba({muted_rgb},"), (
+        f"WEEKLY_COLORS.vixLine={colors.get('vixLine')!r} 未對齊 --muted({muted_rgb})"
+    )
+
+    m_draw = re.search(r"function drawWeeklyChart\(\)\{(.*?)\n\}", html, re.S)
+    assert m_draw, "找不到 drawWeeklyChart()"
+    raw_hex = re.findall(r"#[0-9a-fA-F]{3,6}", m_draw.group(1))
+    assert not raw_hex, f"drawWeeklyChart() 仍有硬編 hex 色碼:{raw_hex}"
 
 
 def test_weekly_band_alpha_scales_monotonically_with_cash_and_skips_zero(
@@ -216,13 +247,61 @@ def test_weekly_band_alpha_scales_monotonically_with_cash_and_skips_zero(
     assert hi_col in inter["drawnBands"], f"高水位色帶 {hi_col} 未出現在畫布:{inter['drawnBands']}"
 
 
-def test_canvas_respects_dpr_and_css_height_without_squashing(ok_run: dict) -> None:
-    """devicePixelRatio 縮放且繪圖高 == CSS 高(修掉原本 190px vs 200 壓扁)。"""
+def test_canvas_respects_dpr_and_css_height_without_squashing(html: str, ok_run: dict) -> None:
+    """C3: 桌機/手機 canvas 高度從真實 <style> 驗證;jsdom 只驗證 canvas 像素 == client × dpr。"""
+    import test_pwa_layout as layout
+
+    style = html[html.index("<style>"):html.index("</style>")]
+    style_clean = re.sub(r"/\*.*?\*/", "", style, flags=re.S)
+
+    # 1) 真實 CSS 高度:頂層(非 @media)桌機規則 320–360px,手機 @media(max-width:560px) 200–280px
+    mobile_block = layout._media_block(style_clean, "@media(max-width:560px)")
+    # 剝除所有 @media 區塊(數括號,不依賴正則),避免 @media(max-height:500px) 混進頂層桌機規則
+    top_parts, pos, n = [], 0, len(style_clean)
+    while pos < n:
+        m_at = re.search(r"@media\b", style_clean[pos:])
+        if not m_at:
+            top_parts.append(style_clean[pos:])
+            break
+        start = pos + m_at.start()
+        top_parts.append(style_clean[pos:start])
+        j = style_clean.index("{", start)
+        depth, k = 0, j
+        while k < n:
+            if style_clean[k] == "{":
+                depth += 1
+            elif style_clean[k] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            k += 1
+        pos = k + 1
+    desktop_css = "".join(top_parts)
+    desk_heights = [
+        int(m.group(1))
+        for sel, body in layout._css_rules(desktop_css)
+        if sel == "canvas"
+        for m in [re.search(r"(\d+)px", layout._prop(body, "height") or "")]
+        if m
+    ]
+    assert desk_heights, "找不到頂層 canvas 的 CSS height"
+    assert 320 <= desk_heights[-1] <= 360, f"桌機 canvas CSS height 應在 320–360px:{desk_heights}"
+
+    mob_heights = [
+        int(m.group(1))
+        for sel, body in layout._css_rules(mobile_block)
+        if sel == "canvas"
+        for m in [re.search(r"(\d+)px", layout._prop(body, "height") or "")]
+        if m
+    ]
+    assert mob_heights, "找不到 @media(max-width:560px) 下的 canvas height"
+    assert 200 <= mob_heights[-1] <= 280, f"手機 canvas CSS height 應在 200–280px:{mob_heights}"
+
+    # 2) jsdom 只驗 dpr 縮放關係(canvasWidth == clientWidth * dpr, canvasHeight == clientHeight * dpr)
     ch = ok_run["chart"]
     assert ch["dpr"] == 2
     assert ch["canvasWidth"] == ch["clientWidth"] * ch["dpr"]
     assert ch["canvasHeight"] == ch["clientHeight"] * ch["dpr"]
-    assert 320 <= ch["clientHeight"] <= 360, f"桌機圖高應在 320–360px:{ch['clientHeight']}"
     assert not ch["hasNaN"]
 
 
@@ -292,10 +371,23 @@ def test_freshness_catches_same_month_stale_empty_core_and_ahead_mismatch() -> N
 
 
 @pytest.mark.parametrize("scenario", [
-    "bad_null", "bad_empty_str", "bad_false", "bad_negative", "bad_over_one",
+    "bad_date_99", "bad_date_feb30", "bad_month_00", "bad_month_13",
+])
+def test_parse_weekly_rejects_invalid_calendar_dates_and_months(scenario: str) -> None:
+    """A3: 2026-99-99 / 2026-02-30(會被 Date.parse 進位)與 00/13 月必須拒收並退回月圖。"""
+    got = _run(scenario)
+    assert not got["chart"]["weeklyActive"], f"[{scenario}] 無效日曆日期/月份竟被放行:{got['chart']}"
+    assert got["chart"]["chartmode"] == "月頻檢視"
+
+
+@pytest.mark.parametrize("scenario", [
+    "bad_weekly_null", "bad_weekly_empty_str", "bad_weekly_false",
+    "bad_weekly_non_positive", "bad_weekly_negative",
+    "bad_monthly_null", "bad_monthly_empty_str", "bad_monthly_false",
+    "bad_monthly_negative", "bad_monthly_over_one",
 ])
 def test_parse_weekly_rejects_non_number_and_out_of_range_values(scenario: str) -> None:
-    """1-A: null / '' / false / 負數 / >1 一律拒絕並安全退回月圖,絕不靜默轉成 0%。"""
+    """C1/1-A: 一次只壞一邊(weekly 壞 × monthly 合法、monthly 壞 × weekly 合法)皆須拒絕並退回月圖。"""
     got = _run(scenario)
     assert not got["chart"]["weeklyActive"], f"[{scenario}] 不合法數值竟進了週線模式:{got['chart']}"
     assert got["chart"]["chartmode"] == "月頻檢視"
@@ -335,13 +427,50 @@ def test_wheel_drag_touch_and_zoom_crosshair_edge_behaviors(fixtures_weekly_json
     assert ed["afterPanOutside"]["range"] is None
     assert ed["afterPanOutside"]["start"] != ed["beforeDrag"]["start"]
     assert ed["afterMouseUp"]["dragging"] is False
+    # A4: 拖曳出畫布放開後必須清十字線並重設 hoverIdx 與 aria-label;window blur 清 drag/pinch
+    assert ed["afterMouseUp"]["crosshairOn"] is False, "拖曳出畫布放開後十字線未清除"
+    assert ed["afterMouseUp"]["hoverIdx"] == ed["afterMouseUp"]["endRounded"]
+    assert "目前檢視" not in ed["afterMouseUp"]["ariaLabel"]
+    assert ed["afterBlurDrag"] == {"before": True, "after": False}
+    assert ed["afterBlurPinch"] == {"before": True, "after": False}
 
-    # 1-F: 單指垂直捲動鎖定後早退不改 hoverIdx 與讀數,且不 preventDefault;非 cancelable 水平事件不拋錯
+    # A5: 刷新保留使用者的刻度與手動縮放視窗(只有點擊全段按鈕才自動切對數)
+    assert ed["afterReloadAllLinear"]["allAutoScale"] == "log"
+    assert ed["afterReloadAllLinear"]["range"] == "all"
+    assert ed["afterReloadAllLinear"]["scale"] == "linear"
+    assert ed["beforeReloadManual"]["range"] is None
+    assert ed["afterReloadManual"] == ed["beforeReloadManual"]
+
+    # E1/E2/E3/E4: 無障礙同步與效能快取
+    ap = ed["a11yPerf"]
+    assert f"目前檢視 {ap['dragHoverDate']}" in ap["dragAria"], f"E1: 拖曳中 aria-label 晚一幀:{ap}"
+    assert f"目前檢視 {ap['dateAfterTouchStart']}" in ap["ariaAfterTouchStart"], f"E1: touchstart 漏更新 aria-label:{ap}"
+    assert "目前檢視" not in ap["ariaAfterLeave"], f"E1: mouseleave 殘留舊檢視日期:{ap}"
+    assert ap["ariaWrites"] == 0, f"E1: 相同狀態重呼 updateWeeklyAria 竟重寫 {ap['ariaWrites']} 次"
+
+    assert ap["liveAfterMouse"] == "", f"E2: 滑鼠移動不應寫入 aria-live:{ap['liveAfterMouse']!r}"
+    assert ap["liveAfterTouch"] == "", f"E2: 觸控不應寫入 aria-live:{ap['liveAfterTouch']!r}"
+    assert ap["keyDate"] in ap["liveAfterKey"] and "S&P" in ap["liveAfterKey"] and "VIX" in ap["liveAfterKey"] and "現金" in ap["liveAfterKey"], (
+        f"E2: 鍵盤步進未將數值摘要寫入 #chartlive:{ap['liveAfterKey']!r}"
+    )
+
+    assert ap["resizeWrites"] == 0, f"E3: 同尺寸重繪竟重設 canvas width/height {ap['resizeWrites']} 次"
+    assert ap["rectCallsDuringDrag"] == 0, f"E4: 拖曳移動不該重叫 getBoundingClientRect({ap['rectCallsDuringDrag']} 次)"
+    assert ap["pressedWrites"] == 0, f"E4: range 已為 null 後不該再重跑 syncWeeklyControls({ap['pressedWrites']} 次)"
+    assert ap["readoutWrites"] == 0, f"E4: 同 idx 不該重建 #chartreadout.innerHTML({ap['readoutWrites']} 次)"
+
+    # C2/1-F: 單指垂直捲動鎖定後早退;三處觸控路徑以 preventDefault spy 驗證非 cancelable 不得呼叫、cancelable 控制組必呼叫
     assert ed["afterTouchVert"]["locked"] == "v"
     assert ed["afterTouchVert"]["hoverIdx"] == ed["idxAfterTouchStart"]
     assert ed["afterTouchVert"]["readout"] == ed["roAfterTouchStart"]
     assert ed["afterTouchVert"]["defaultPrevented"] is False
-    assert ed["nonCancelableThrew"] is False
+    spy = ed["touchPreventSpy"]
+    assert spy["horizNonCancelCalled"] is False, "非 cancelable 水平 touchmove 不得呼叫 preventDefault"
+    assert spy["horizCancelCalled"] is True, "對照組:cancelable 水平 touchmove 必須呼叫 preventDefault"
+    assert spy["pinchStartNonCancelCalled"] is False, "非 cancelable 雙指 touchstart 不得呼叫 preventDefault"
+    assert spy["pinchStartCancelCalled"] is True, "對照組:cancelable 雙指 touchstart 必須呼叫 preventDefault"
+    assert spy["pinchMoveNonCancelCalled"] is False, "非 cancelable 雙指 touchmove 不得呼叫 preventDefault"
+    assert spy["pinchMoveCancelCalled"] is True, "對照組:cancelable 雙指 touchmove 必須呼叫 preventDefault"
 
     # 1-G: zoomWeekly 與雙指 pinch 使舊 hoverIdx 落出可視區後,須夾回可視區並同步更新讀數與 aria-label
     for tag, res in (("zoomWeekly", ed["afterZoomClamp"]), ("pinch", ed["afterPinchClamp"])):
@@ -394,7 +523,14 @@ def test_weekly_chart_layer_does_not_touch_core_readouts(
         "vixdesc", "mompill", "vixpill", "defnote", "lagnote", "opsnote",
         "srcnote", "tempstate", "err",
     ]
-    touched = [i for i in core_ids if f'$("{i}")' in block or f'getElementById("{i}")' in block]
+    touched = [
+        i for i in core_ids
+        if re.search(
+            r"""(?:\$|getElementById)\(\s*['"`]""" + re.escape(i) + r"""['"`]\s*\)"""
+            r"""|querySelector(?:All)?\(\s*['"`][^'"`]*#""" + re.escape(i) + r"""(?![\w-])""",
+            block,
+        )
+    ]
     assert not touched, f"週線互動圖程式碼碰到了核心讀數節點:{touched}"
 
     for fn in ("momCash", "vixCash", "compute(", "renderTemp", "render("):
@@ -405,10 +541,18 @@ def test_weekly_chart_layer_does_not_touch_core_readouts(
 
 
 def test_honesty_caption_is_always_present(html: str, ok_run: dict) -> None:
-    """誠實度說明固定存在於圖下方。"""
+    """誠實度說明固定存在於圖下方,且初始 HTML 靜態文案與月頻檢視(CHART_NOTE_MONTHLY)一致(A6)。"""
     want = "背景色塊是月頻引擎算出的現金水位;週線價格只是脈絡，不改變上方的現金水位"
     assert want in html
     assert want in ok_run["chart"]["chartnoteText"]
+
+    m_const = re.search(r'const CHART_NOTE_MONTHLY\s*=\s*"([^"]+)"', html)
+    assert m_const, "找不到 CHART_NOTE_MONTHLY"
+    m_dom = re.search(r'<div[^>]*id="chartnote"[^>]*>([^<]+)</div>', html)
+    assert m_dom, "找不到 #chartnote 靜態標記"
+    assert m_dom.group(1) == m_const.group(1), (
+        f"A6: 初始靜態 #chartnote({m_dom.group(1)!r}) 與 CHART_NOTE_MONTHLY({m_const.group(1)!r}) 不一致"
+    )
 
 
 # ==========================================================================
@@ -425,6 +569,12 @@ def test_range_scale_keyboard_zoom_and_vix_interactions(interactions_run: dict) 
     assert ch["showVix"] is False
     assert ch["canvasRole"] == "img"
     assert ch["canvasTabindex"] == "0"
+    assert ch["canvasAriaDescribedby"] == "chartnote"
+    for key in ("ArrowLeft", "ArrowRight", "Home", "End", "+", "-", "Escape"):
+        assert key in (ch["canvasAriaKeyshortcuts"] or ""), f"E5: aria-keyshortcuts 缺少 {key}"
+    assert ch["chartstaleRole"] == "status", f"E2: #chartstale 缺少 role=status:{ch['chartstaleRole']!r}"
+    assert ch["chartliveAriaLive"] == "polite", f"E2: #chartlive 缺少 aria-live=polite:{ch['chartliveAriaLive']!r}"
+    assert "sr-only" in (ch["chartliveClass"] or ""), f"E2: #chartlive 應為視覺隱藏(.sr-only):{ch['chartliveClass']!r}"
     assert "線性刻度" in ch["canvasAriaLabel"]
 
     # 區間切換改變可見範圍: 3y < 8y < 15y < all
@@ -514,27 +664,32 @@ def test_codex_section_4_1_lists_new_chart_ids() -> None:
     sec = text[text.index("### 4.1"):text.index("### 4.2")]
     for dom_id in (
         "chart", "chartpanel", "chartmode", "chartasof", "chartstale",
-        "chartbar", "chartvix", "chartreadout", "chartnote",
+        "chartbar", "chartvix", "chartreadout", "chartnote", "chartlive",
     ):
         assert dom_id in sec, f"CODEX.md §4.1 漏列了 DOM id: {dom_id}"
 
 
 def test_readout_line_wraps_instead_of_hiding_the_cash_value() -> None:
-    """讀數列最後一段是「現金 %」—— 整行裡最重要的那個數字。
+    """C6: 讀數列最後一段是「現金 %」,改用 _css_rules 掃所有選到 .chartreadout/#chartreadout 的規則。
 
     第一版寫成 `white-space:nowrap; overflow-x:auto` 並把捲軸藏起來。`實測`(2026-12-19,
     375px):scrollWidth 320 > clientWidth 305,被藏起來的 15px 正好是現金水位。
     jsdom 沒有版面引擎量不到寬度,所以這條只能釘住造成隱藏的那兩個宣告;
     真正的寬度驗證在瀏覽器實看時做。
     """
+    import test_pwa_layout as layout
+
     html = INDEX.read_text(encoding="utf-8")
     style = html[html.index("<style>"):html.index("</style>")]
     style = re.sub(r"/\*.*?\*/", "", style, flags=re.S)  # 註解裡寫「為什麼不准 nowrap」不算違規
-    # 掃**每一個**選到 .chartreadout 本身的規則(含 @media 覆寫),不只第一個
-    rules = re.findall(r"\.chartreadout\s*\{[^}]*\}", style)
-    assert rules, "找不到 .chartreadout 的 CSS 規則"
+    target_re = re.compile(r"(?:\.chartreadout|#chartreadout)(?![\w-])")
+    matched = [(sel, body) for sel, body in layout._css_rules(style) if target_re.search(sel)]
+    assert matched, "找不到 .chartreadout / #chartreadout 的 CSS 規則"
     hide = re.compile(r"overflow(?:-x)?\s*:\s*(?:auto|hidden|scroll|clip)")
-    for rule in rules:
-        assert not re.search(r"white-space\s*:\s*nowrap", rule), \
-            f"讀數列不得 nowrap:窄螢幕會把最後的現金 % 擠到看不見的地方 —— {rule}"
-        assert not hide.search(rule), f"讀數列不得橫向捲動/裁切:藏起來的正好是現金 % —— {rule}"
+    for sel, body in matched:
+        assert not re.search(r"white-space\s*:\s*nowrap", body), (
+            f"讀數列不得 nowrap:窄螢幕會把最後的現金 % 擠到看不見的地方 —— {sel} {{{body}}}"
+        )
+        assert not hide.search(body), (
+            f"讀數列不得橫向捲動/裁切:藏起來的正好是現金 % —— {sel} {{{body}}}"
+        )

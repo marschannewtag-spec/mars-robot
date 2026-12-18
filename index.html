@@ -255,6 +255,7 @@
   .chartreadout.on{display:block}
   .chartreadout .m{font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--text)}
   .chartreadout .mc{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:700}
+  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
   canvas{width:100%;height:340px;display:block;cursor:crosshair;touch-action:pan-y;border-radius:var(--r-sm)}
   @media(pointer:coarse){
     .cpill{min-height:36px;padding:6px 11px}
@@ -447,6 +448,7 @@
   </button>
 </header>
 
+<main>
 <div id="err"></div>
 
 <!-- 主要現金水位 —— 全頁最重要的一塊,而且是【一個】區塊。
@@ -511,7 +513,7 @@
     <span class="ht">現金水位歷史<span class="chartmode" id="chartmode">月頻檢視</span></span>
     <span class="lg" id="chartlg"><i class="sw" style="background:var(--teal)"></i><i class="sw" style="background:var(--amber)"></i><i class="sw" style="background:var(--orange)"></i><i class="sw" style="background:var(--rose)"></i> 現金 0→100%　<i class="sw ln"></i> S&P　<span id="chartasof">近 8 年</span></span>
   </h2>
-  <div class="defnote" id="chartstale"></div>
+  <div class="defnote" id="chartstale" role="status"></div>
   <div class="chartbar" id="chartbar">
     <div class="cgrp" role="group" aria-label="時間區間">
       <button type="button" class="cpill" data-range="3y" aria-pressed="false">3年</button>
@@ -526,8 +528,9 @@
     </div>
   </div>
   <div class="chartreadout" id="chartreadout"></div>
-  <canvas id="chart" tabindex="0" role="img" aria-label="現金水位歷史圖表" width="720" height="340"></canvas>
-  <div class="note" id="chartnote" style="margin-top:7px">背景色塊是月頻引擎算出的現金水位;週線價格只是脈絡，不改變上方的現金水位。</div>
+  <div class="sr-only" id="chartlive" aria-live="polite"></div>
+  <canvas id="chart" tabindex="0" role="img" aria-label="現金水位歷史圖表" aria-describedby="chartnote" aria-keyshortcuts="ArrowLeft ArrowRight Home End + - Escape" width="720" height="340"></canvas>
+  <div class="note" id="chartnote" style="margin-top:7px">色柱是月頻引擎算出的歷史現金水位;圖表只供脈絡，不改變上方的現金水位。</div>
 </div>
 
 <div class="block">
@@ -600,6 +603,7 @@
     <p style="margin-top:9px;color:var(--faint)">兩者皆只存你裝置本機(localStorage),不上傳。<b>兩個都留空就好</b> —— 2026-10 起趨勢腿預設讀本專案每日自動更新的資料鏡像(每日、免金鑰、免代理)。這兩欄只是進階覆寫:填了就優先用你指定的來源。</p>
   </div>
 </details>
+</main>
 
 <script>
 // ---- 資料來源 --------------------------------------------------------------
@@ -612,7 +616,7 @@
 //       於是趨勢腿每天默默退回 Shiller 月均價 —— 那個定義與回測基準不同,
 //       在 17.3% 的月份會給出不同的現金建議。連紅 47 天沒人知道。
 //
-// 現在的路:每日 workflow 在 server 端抓(沒有 CORS 問題),寫成下面這兩個檔
+// 現在的路:每日 workflow 在 server 端抓(沒有 CORS 問題),寫成對應的靜態資料檔
 //           推到 ops-data 分支,瀏覽器直接讀 raw.githubusercontent.com ——
 //           那個網域送 `Access-Control-Allow-Origin: *`(2026-10-19 實測)。
 //           不需要代理、不需要金鑰、不需要自架 Cloudflare Worker。
@@ -1502,14 +1506,27 @@ checkRegime();
 // 【失敗即靜默】抓不到、404、JSON 壞、結構不對或週線為空 → 退回既有月圖 drawChart(),
 // 圖標題旁標「月頻檢視」,絕不顯示錯誤、絕不影響上方。
 //
-// 【新鮮度】週線最後日期一律顯示在圖上;若該日期的月份早於上方讀數月份,亮琥珀色行
-// 提醒「週線資料停在 YYYY-MM-DD,比上方讀數舊」。缺資料與沒觸發長得不一樣。
+// 【新鮮度】週線最後日期一律顯示在圖上;三種情境會亮琥珀色行 #chartstale:
+//   (1) 週線月份早於上方讀數月份(落後);
+//   (2) 週線最後日期距今超過 WEEKLY_STALE_DAYS(10 天);
+//   (3) 週線月份晚於上方讀數月份(時點錯位)。缺資料與沒觸發長得不一樣。
 const OPS_WEEKLY="https://raw.githubusercontent.com/marschannewtag-spec/mars-robot/ops-data/ops/data/pwa/weekly_chart.json";
 const WEEKLY_STALE_DAYS=10;   // 週線停更超過 10 天即警示(對齊 config.yml pwa.weekly.max_age_days)
 const WEEKLY_MIN_SPAN=12;
 // 週線背景色帶透明度隨現金水位線性遞增(0.12–0.30),讓小減碼(24%/30%)與全現金(90%/100%)一眼可辨
 const WEEKLY_BAND_ALPHA_MIN=0.12;
 const WEEKLY_BAND_ALPHA_MAX=0.30;
+// 週線圖 Canvas 色票集中定義,與 :root token 對帳(由 test_weekly_chart_pwa 驗證)
+const WEEKLY_COLORS={
+  ink:"#0C0D0F",
+  text:"#FFFFFF",
+  muted:"#B4B4B4",
+  faint:"#949494",
+  grid:"rgba(255,255,255,.10)",
+  vixLine:"rgba(180,180,180,.78)",
+  crossV:"rgba(255,255,255,.40)",
+  crossH:"rgba(255,255,255,.22)"
+};
 const CHART_NOTE_WEEKLY="背景色塊是月頻引擎算出的現金水位;週線價格只是脈絡，不改變上方的現金水位。";
 const CHART_NOTE_MONTHLY="色柱是月頻引擎算出的歷史現金水位;圖表只供脈絡，不改變上方的現金水位。";
 
@@ -1518,7 +1535,8 @@ function wkState(){
     wkState.s={
       data:null,coreYM:"",range:"8y",scale:"linear",showVix:false,
       start:0,end:0,hoverIdx:-1,crosshairOn:false,
-      rafId:0,drag:null,pinch:null,bound:false,retry:0,reqId:0
+      rafId:0,drag:null,pinch:null,bound:false,retry:0,reqId:0,
+      lastAria:"",lastReadoutIdx:-1,lastReadoutData:null
     };
   }
   return wkState.s;
@@ -1530,6 +1548,11 @@ function setChartCoreYM(ymStr){
 }
 
 function isWeeklyNum(x){return typeof x==="number"&&isFinite(x);}
+function isValidIsoDate(dt){
+  if(typeof dt!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(dt))return false;
+  const ms=Date.parse(dt+"T00:00:00Z");
+  return isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===dt;
+}
 function parseWeeklyChart(raw){
   try{
     if(!raw||typeof raw!=="object")return null;
@@ -1544,7 +1567,7 @@ function parseWeeklyChart(raw){
       const r=wk.rows[i];
       if(!Array.isArray(r)||r.length<4)return null;
       const dt=r[0], sp=r[1], vc=r[2], vh=r[3];
-      if(typeof dt!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(dt))return null;
+      if(!isValidIsoDate(dt))return null;
       if(!isWeeklyNum(sp)||!(sp>0)||!isWeeklyNum(vc)||!(vc>0)||!isWeeklyNum(vh)||!(vh>0))return null;
       rows.push([dt,sp,vc,vh]);
     }
@@ -1553,7 +1576,7 @@ function parseWeeklyChart(raw){
       const r=mo.rows[i];
       if(!Array.isArray(r)||r.length<4)return null;
       const mym=r[0], cash=r[1], mc=r[2], vc=r[3];
-      if(typeof mym!=="string"||!/^\d{4}-\d{2}$/.test(mym))return null;
+      if(typeof mym!=="string"||!/^\d{4}-(0[1-9]|1[0-2])$/.test(mym))return null;
       if(!isWeeklyNum(cash)||cash<0||cash>1||!isWeeklyNum(mc)||mc<0||mc>1||!isWeeklyNum(vc)||vc<0||vc>1)return null;
       mMap[mym]={cash,mom:mc,vix:vc};
     }
@@ -1699,6 +1722,8 @@ function renderWeeklyReadout(idx){
   const st=wkState(), el=$("chartreadout");
   if(!el||!st.data||!st.data.rows.length)return;
   const clamped=Math.max(0,Math.min(st.data.rows.length-1,idx));
+  if(clamped===st.lastReadoutIdx&&st.data===st.lastReadoutData)return;
+  st.lastReadoutIdx=clamped; st.lastReadoutData=st.data;
   const p=weeklyReadoutParts(st.data.rows[clamped],st.data.mMap);
   const cashHtml=p.hasMonthly
     ? '<span class="mc" style="color:'+p.color+'">'+p.cashPct+'%</span>'+esc(p.legLabel)
@@ -1718,6 +1743,8 @@ function updateWeeklyAria(){
   let lbl="現金水位歷史週線互動圖，區間 "+rows[i0][0]+" 至 "+rows[i1][0]+"，"+sc+"刻度";
   if(st.showVix) lbl+="，含 VIX";
   if(st.crosshairOn&&st.hoverIdx>=0&&st.hoverIdx<len) lbl+="，目前檢視 "+rows[st.hoverIdx][0];
+  if(lbl===st.lastAria)return;
+  st.lastAria=lbl;
   cv.setAttribute("aria-label",lbl);
 }
 
@@ -1727,6 +1754,13 @@ function scheduleWeeklyDraw(){
   if(st.rafId)return;
   const raf=window.requestAnimationFrame||(cb=>setTimeout(cb,16));
   st.rafId=raf(()=>{st.rafId=0;drawWeeklyChart();});
+}
+
+function weeklyPlotBox(cv,st,rect){
+  const padL=48, padR=st.showVix?34:10;
+  const r=rect||cv.getBoundingClientRect();
+  const w=r.width||cv.clientWidth||1;
+  return {padL,padR,iw:Math.max(1,w-padL-padR),left:r.left||0};
 }
 
 function drawWeeklyChart(){
@@ -1739,14 +1773,16 @@ function drawWeeklyChart(){
     return;
   }
   st.retry=0;
-  cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr);
+  const pw=Math.round(W*dpr), ph=Math.round(H*dpr);
+  if(cv.width!==pw||cv.height!==ph){cv.width=pw; cv.height=ph;}
   const ctx=cv.getContext("2d"); if(!ctx)return;
   ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.clearRect(0,0,W,H);
 
   const rows=st.data.rows, mMap=st.data.mMap, len=rows.length;
-  const pad={l:48,r:st.showVix?34:10,t:10,b:22};
-  const iw=Math.max(1,W-pad.l-pad.r), ih=Math.max(1,H-pad.t-pad.b);
+  const box=weeklyPlotBox(cv,st,{left:0,width:W});
+  const pad={l:box.padL,r:box.padR,t:10,b:22};
+  const iw=box.iw, ih=Math.max(1,H-pad.t-pad.b);
   const span=st.end-st.start;
   const xOf=idx=>(len<=1||span<=0)?(pad.l+iw/2):(pad.l+iw*(idx-st.start)/span);
   const i0=Math.max(0,Math.floor(st.start)), i1=Math.min(len-1,Math.ceil(st.end));
@@ -1799,7 +1835,7 @@ function drawWeeklyChart(){
   const loPrice=isLog?Math.exp(yMin):Math.max(0,yMin);
   const hiPrice=isLog?Math.exp(yMax):yMax;
   const ticks=nicePriceTicks(loPrice,hiPrice,st.scale);
-  ctx.strokeStyle="rgba(255,255,255,.10)"; ctx.lineWidth=1;
+  ctx.strokeStyle=WEEKLY_COLORS.grid; ctx.lineWidth=1;
   for(let j=0;j<ticks.length;j++){
     const gy=Math.round(yOf(ticks[j]))+0.5;
     if(gy<pad.t||gy>pad.t+ih)continue;
@@ -1813,7 +1849,7 @@ function drawWeeklyChart(){
     vyOf=v=>pad.t+ih*(1-v/vTop);
     ctx.save();
     ctx.beginPath(); ctx.rect(pad.l,pad.t,iw,ih); ctx.clip();
-    ctx.strokeStyle="rgba(180,180,180,.78)"; ctx.lineWidth=1.25;
+    ctx.strokeStyle=WEEKLY_COLORS.vixLine; ctx.lineWidth=1.25;
     ctx.setLineDash([3,3]);
     ctx.beginPath();
     for(let i=bStart;i<=bEnd;i++){
@@ -1823,7 +1859,7 @@ function drawWeeklyChart(){
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.restore();
-    ctx.fillStyle="#949494"; ctx.font="10px Inter,system-ui,sans-serif";
+    ctx.fillStyle=WEEKLY_COLORS.faint; ctx.font="10px Inter,system-ui,sans-serif";
     ctx.textAlign="left"; ctx.textBaseline="middle";
     const vStep=vTop>60?20:15;
     for(let v=vStep;v<=vTop;v+=vStep){
@@ -1835,7 +1871,7 @@ function drawWeeklyChart(){
   // 4) S&P 週收盤主線(--text, 1.75px)
   ctx.save();
   ctx.beginPath(); ctx.rect(pad.l,pad.t,iw,ih); ctx.clip();
-  ctx.strokeStyle="#FFFFFF"; ctx.lineWidth=1.75; ctx.lineJoin="round"; ctx.lineCap="round";
+  ctx.strokeStyle=WEEKLY_COLORS.text; ctx.lineWidth=1.75; ctx.lineJoin="round"; ctx.lineCap="round";
   ctx.beginPath();
   for(let i=bStart;i<=bEnd;i++){
     const sx=xOf(i), sy=yOf(rows[i][1]);
@@ -1843,7 +1879,7 @@ function drawWeeklyChart(){
   }
   ctx.stroke();
   if(len===1){
-    ctx.fillStyle="#FFFFFF";
+    ctx.fillStyle=WEEKLY_COLORS.text;
     ctx.beginPath(); ctx.arc(xOf(0),yOf(rows[0][1]),3.5,0,Math.PI*2); ctx.fill();
   }
   ctx.restore();
@@ -1854,15 +1890,15 @@ function drawWeeklyChart(){
     if(cx>=pad.l&&cx<=W-pad.r){
       ctx.save();
       ctx.setLineDash([3,3]);
-      ctx.strokeStyle="rgba(255,255,255,.40)"; ctx.lineWidth=1;
+      ctx.strokeStyle=WEEKLY_COLORS.crossV; ctx.lineWidth=1;
       ctx.beginPath(); ctx.moveTo(Math.round(cx)+0.5,pad.t); ctx.lineTo(Math.round(cx)+0.5,pad.t+ih); ctx.stroke();
-      ctx.strokeStyle="rgba(255,255,255,.22)";
+      ctx.strokeStyle=WEEKLY_COLORS.crossH;
       ctx.beginPath(); ctx.moveTo(pad.l,Math.round(cy)+0.5); ctx.lineTo(W-pad.r,Math.round(cy)+0.5); ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle="#FFFFFF"; ctx.strokeStyle="#0C0D0F"; ctx.lineWidth=1.5;
+      ctx.fillStyle=WEEKLY_COLORS.text; ctx.strokeStyle=WEEKLY_COLORS.ink; ctx.lineWidth=1.5;
       ctx.beginPath(); ctx.arc(cx,cy,4,0,Math.PI*2); ctx.fill(); ctx.stroke();
       if(vyOf){
-        ctx.fillStyle="#B4B4B4";
+        ctx.fillStyle=WEEKLY_COLORS.muted;
         ctx.beginPath(); ctx.arc(cx,vyOf(rows[st.hoverIdx][2]),3,0,Math.PI*2); ctx.fill();
       }
       ctx.restore();
@@ -1870,7 +1906,7 @@ function drawWeeklyChart(){
   }
 
   // 6) Y 軸刻度字(畫在資料之後,不被遮住)
-  ctx.fillStyle="#949494"; ctx.font="11px Inter,system-ui,sans-serif";
+  ctx.fillStyle=WEEKLY_COLORS.faint; ctx.font="11px Inter,system-ui,sans-serif";
   ctx.textAlign="right"; ctx.textBaseline="middle";
   for(let j=0;j<ticks.length;j++){
     const gy=Math.round(yOf(ticks[j]))+0.5;
@@ -1880,7 +1916,7 @@ function drawWeeklyChart(){
   ctx.textBaseline="alphabetic";
 
   // 7) X 軸時間刻度(依縮放自適應,避免重疊)
-  ctx.fillStyle="#949494"; ctx.font="11px Inter,system-ui,sans-serif"; ctx.textAlign="center";
+  ctx.fillStyle=WEEKLY_COLORS.faint; ctx.font="11px Inter,system-ui,sans-serif"; ctx.textAlign="center";
   const showYm=span<110;
   let lastLabel="", lastX=-1e9;
   for(let i=i0;i<=i1;i++){
@@ -1894,10 +1930,10 @@ function drawWeeklyChart(){
   }
 }
 
-function setWeeklyRange(rangeKey){
+function setWeeklyRange(rangeKey,opts){
   const st=wkState(); if(!st.data)return;
   st.range=rangeKey;
-  if(rangeKey==="all") st.scale="log";
+  if(rangeKey==="all"&&opts&&opts.autoLog) st.scale="log";
   const b=weeklyRangeBounds(st.data.rows,rangeKey);
   st.start=b[0]; st.end=b[1];
   st.crosshairOn=false;
@@ -1946,9 +1982,8 @@ function zoomWeekly(factor,anchorRatio){
   const nextSpan=span*factor;
   const b=clampWeeklyView(center-nextSpan*a,center+nextSpan*(1-a),st.data.rows.length);
   st.start=b[0]; st.end=b[1];
-  st.range=null;
+  if(st.range!==null){st.range=null;syncWeeklyControls();}
   syncCrosshairToView();
-  syncWeeklyControls();
   updateWeeklyAria();
   scheduleWeeklyDraw();
 }
@@ -1963,24 +1998,27 @@ function stepWeeklyCrosshair(delta){
   if(next<st.start){
     const d=st.start-next;
     const b=clampWeeklyView(st.start-d,st.end-d,len);
-    st.start=b[0]; st.end=b[1]; st.range=null; syncWeeklyControls();
+    st.start=b[0]; st.end=b[1];
+    if(st.range!==null){st.range=null;syncWeeklyControls();}
   }else if(next>st.end){
     const d=next-st.end;
     const b=clampWeeklyView(st.start+d,st.end+d,len);
-    st.start=b[0]; st.end=b[1]; st.range=null; syncWeeklyControls();
+    st.start=b[0]; st.end=b[1];
+    if(st.range!==null){st.range=null;syncWeeklyControls();}
   }
   renderWeeklyReadout(next);
+  // 僅在鍵盤步進路徑播報數值摘要給螢幕閱讀器,滑鼠/觸控不寫入以避免連續移動洗屏(E2)
+  const live=$("chartlive");
+  if(live) live.textContent=weeklyReadoutParts(st.data.rows[next],st.data.mMap).text;
   updateWeeklyAria();
   scheduleWeeklyDraw();
 }
 
-function weeklyIdxFromClientX(clientX){
+function weeklyIdxFromClientX(clientX,rect){
   const st=wkState(), cv=$("chart");
   if(!st.data||!st.data.rows.length)return 0;
-  const rect=cv.getBoundingClientRect();
-  const padL=48, padR=st.showVix?34:10;
-  const iw=Math.max(1,(rect.width||cv.clientWidth||1)-padL-padR);
-  const ratio=Math.max(0,Math.min(1,(clientX-rect.left-padL)/iw));
+  const box=weeklyPlotBox(cv,st,rect);
+  const ratio=Math.max(0,Math.min(1,(clientX-box.left-box.padL)/box.iw));
   const idx=Math.round(st.start+ratio*(st.end-st.start));
   return Math.max(0,Math.min(st.data.rows.length-1,idx));
 }
@@ -1990,7 +2028,10 @@ function bindWeeklyEvents(){
   const bar=$("chartbar"), cv=$("chart");
   if(bar){
     bar.querySelectorAll("[data-range]").forEach(btn=>{
-      btn.addEventListener("click",()=>setWeeklyRange(btn.getAttribute("data-range")));
+      btn.addEventListener("click",()=>{
+        const k=btn.getAttribute("data-range");
+        setWeeklyRange(k,{autoLog:k==="all"});
+      });
     });
     bar.querySelectorAll("[data-scale]").forEach(btn=>{
       btn.addEventListener("click",()=>setWeeklyScale(btn.getAttribute("data-scale")));
@@ -2001,23 +2042,26 @@ function bindWeeklyEvents(){
 
   cv.addEventListener("mousedown",e=>{
     if(!isWeeklyActive()||e.button!==0)return;
-    st.drag={kind:"mouse",x0:e.clientX,start0:st.start,end0:st.end,moved:false};
+    st.drag={kind:"mouse",x0:e.clientX,start0:st.start,end0:st.end,moved:false,outside:false,rect:cv.getBoundingClientRect()};
+  });
+  cv.addEventListener("mouseenter",()=>{
+    if(st.drag&&st.drag.kind==="mouse") st.drag.outside=false;
   });
   window.addEventListener("mousemove",e=>{
     if(!isWeeklyActive()||!st.drag||st.drag.kind!=="mouse")return;
     const dx=e.clientX-st.drag.x0;
     if(Math.abs(dx)>2) st.drag.moved=true;
     if(st.drag.moved){
-      const rect=cv.getBoundingClientRect();
-      const padL=48, padR=st.showVix?34:10;
-      const iw=Math.max(1,(rect.width||cv.clientWidth||1)-padL-padR);
-      const shift=-dx/iw*(st.drag.end0-st.drag.start0);
+      const box=weeklyPlotBox(cv,st,st.drag.rect);
+      const shift=-dx/box.iw*(st.drag.end0-st.drag.start0);
       const b=clampWeeklyView(st.drag.start0+shift,st.drag.end0+shift,st.data.rows.length);
-      st.start=b[0]; st.end=b[1]; st.range=null; syncWeeklyControls(); updateWeeklyAria();
+      st.start=b[0]; st.end=b[1];
+      if(st.range!==null){st.range=null;syncWeeklyControls();}
     }
-    st.hoverIdx=weeklyIdxFromClientX(e.clientX);
+    st.hoverIdx=weeklyIdxFromClientX(e.clientX,st.drag.rect);
     st.crosshairOn=true;
     renderWeeklyReadout(st.hoverIdx);
+    updateWeeklyAria();
     scheduleWeeklyDraw();
   });
   cv.addEventListener("mousemove",e=>{
@@ -2025,26 +2069,50 @@ function bindWeeklyEvents(){
     st.hoverIdx=weeklyIdxFromClientX(e.clientX);
     st.crosshairOn=true;
     renderWeeklyReadout(st.hoverIdx);
+    updateWeeklyAria();
     scheduleWeeklyDraw();
   });
   window.addEventListener("mouseup",()=>{
-    if(st.drag&&st.drag.kind==="mouse") st.drag=null;
+    if(st.drag&&st.drag.kind==="mouse"){
+      const wasOutside=st.drag.outside;
+      st.drag=null;
+      if(wasOutside&&isWeeklyActive()){
+        st.crosshairOn=false;
+        st.hoverIdx=Math.round(st.end);
+        renderWeeklyReadout(st.hoverIdx);
+        updateWeeklyAria();
+        scheduleWeeklyDraw();
+      }
+    }
+  });
+  window.addEventListener("blur",()=>{
+    if(st.drag||st.pinch){
+      const wasOutside=!!(st.drag&&st.drag.kind==="mouse"&&st.drag.outside);
+      st.drag=null; st.pinch=null;
+      if(wasOutside&&isWeeklyActive()){
+        st.crosshairOn=false;
+        st.hoverIdx=Math.round(st.end);
+        renderWeeklyReadout(st.hoverIdx);
+        updateWeeklyAria();
+        scheduleWeeklyDraw();
+      }
+    }
   });
   cv.addEventListener("mouseleave",()=>{
-    if(!isWeeklyActive()||(st.drag&&st.drag.kind==="mouse"))return;
+    if(!isWeeklyActive())return;
+    if(st.drag&&st.drag.kind==="mouse"){st.drag.outside=true;return;}
     st.crosshairOn=false;
     st.hoverIdx=Math.round(st.end);
     renderWeeklyReadout(st.hoverIdx);
+    updateWeeklyAria();
     scheduleWeeklyDraw();
   });
   cv.addEventListener("wheel",e=>{
     if(!isWeeklyActive())return;
     if(e.deltaY===0||Math.abs(e.deltaX)>Math.abs(e.deltaY))return;
     e.preventDefault();
-    const rect=cv.getBoundingClientRect();
-    const padL=48, padR=st.showVix?34:10;
-    const iw=Math.max(1,(rect.width||cv.clientWidth||1)-padL-padR);
-    const ratio=Math.max(0,Math.min(1,(e.clientX-rect.left-padL)/iw));
+    const box=weeklyPlotBox(cv,st);
+    const ratio=Math.max(0,Math.min(1,(e.clientX-box.left-box.padL)/box.iw));
     const factor=e.deltaY>0?1.18:1/1.18;
     zoomWeekly(factor,ratio);
   },{passive:false});
@@ -2055,19 +2123,18 @@ function bindWeeklyEvents(){
       if(e.cancelable) e.preventDefault();
       const t0=e.touches[0], t1=e.touches[1];
       const dist=Math.hypot(t1.clientX-t0.clientX,t1.clientY-t0.clientY)||1;
-      const rect=cv.getBoundingClientRect();
-      const padL=48, padR=st.showVix?34:10;
-      const iw=Math.max(1,(rect.width||cv.clientWidth||1)-padL-padR);
+      const box=weeklyPlotBox(cv,st);
       const midX=(t0.clientX+t1.clientX)/2;
-      st.pinch={dist0:dist,start0:st.start,end0:st.end,midRatio:Math.max(0,Math.min(1,(midX-rect.left-padL)/iw))};
+      st.pinch={dist0:dist,start0:st.start,end0:st.end,midRatio:Math.max(0,Math.min(1,(midX-box.left-box.padL)/box.iw))};
       st.drag=null;
     }else if(e.touches.length===1){
-      const t=e.touches[0];
-      st.drag={kind:"touch",x0:t.clientX,y0:t.clientY,start0:st.start,end0:st.end,locked:null};
+      const t=e.touches[0], rect=cv.getBoundingClientRect();
+      st.drag={kind:"touch",x0:t.clientX,y0:t.clientY,start0:st.start,end0:st.end,locked:null,rect};
       st.pinch=null;
-      st.hoverIdx=weeklyIdxFromClientX(t.clientX);
+      st.hoverIdx=weeklyIdxFromClientX(t.clientX,rect);
       st.crosshairOn=true;
       renderWeeklyReadout(st.hoverIdx);
+      updateWeeklyAria();
       scheduleWeeklyDraw();
     }
   },{passive:false});
@@ -2082,9 +2149,10 @@ function bindWeeklyEvents(){
       const center=st.pinch.start0+span0*st.pinch.midRatio;
       const nextSpan=span0*factor;
       const b=clampWeeklyView(center-nextSpan*st.pinch.midRatio,center+nextSpan*(1-st.pinch.midRatio),st.data.rows.length);
-      st.start=b[0]; st.end=b[1]; st.range=null;
+      st.start=b[0]; st.end=b[1];
+      if(st.range!==null){st.range=null;syncWeeklyControls();}
       syncCrosshairToView();
-      syncWeeklyControls(); updateWeeklyAria();
+      updateWeeklyAria();
       scheduleWeeklyDraw();
     }else if(e.touches.length===1&&st.drag&&st.drag.kind==="touch"){
       const t=e.touches[0];
@@ -2095,16 +2163,16 @@ function bindWeeklyEvents(){
       if(st.drag.locked==="v") return;
       if(st.drag.locked==="h"){
         if(e.cancelable) e.preventDefault();
-        const rect=cv.getBoundingClientRect();
-        const padL=48, padR=st.showVix?34:10;
-        const iw=Math.max(1,(rect.width||cv.clientWidth||1)-padL-padR);
-        const shift=-dx/iw*(st.drag.end0-st.drag.start0);
+        const box=weeklyPlotBox(cv,st,st.drag.rect);
+        const shift=-dx/box.iw*(st.drag.end0-st.drag.start0);
         const b=clampWeeklyView(st.drag.start0+shift,st.drag.end0+shift,st.data.rows.length);
-        st.start=b[0]; st.end=b[1]; st.range=null; syncWeeklyControls(); updateWeeklyAria();
+        st.start=b[0]; st.end=b[1];
+        if(st.range!==null){st.range=null;syncWeeklyControls();}
       }
-      st.hoverIdx=weeklyIdxFromClientX(t.clientX);
+      st.hoverIdx=weeklyIdxFromClientX(t.clientX,st.drag.rect);
       st.crosshairOn=true;
       renderWeeklyReadout(st.hoverIdx);
+      updateWeeklyAria();
       scheduleWeeklyDraw();
     }
   },{passive:false});
@@ -2128,6 +2196,7 @@ function bindWeeklyEvents(){
 
 function initWeeklyChart(parsed){
   const st=wkState();
+  const hadData=!!st.data;
   st.data=parsed; st.retry=0;
   bindWeeklyEvents();
   if($("chartmode")) $("chartmode").textContent="";
@@ -2135,16 +2204,29 @@ function initWeeklyChart(parsed){
   if($("chartreadout")) $("chartreadout").classList.add("on");
   if($("chartnote")) $("chartnote").textContent=CHART_NOTE_WEEKLY;
   updateChartFreshness();
-  setWeeklyRange(st.range||"8y");
+  if(hadData&&st.range===null){
+    const b=clampWeeklyView(st.start,st.end,parsed.rows.length);
+    st.start=b[0]; st.end=b[1];
+    st.crosshairOn=false;
+    st.hoverIdx=Math.round(st.end);
+    syncWeeklyControls();
+    renderWeeklyReadout(st.hoverIdx);
+    updateWeeklyAria();
+    scheduleWeeklyDraw();
+  }else{
+    setWeeklyRange(st.range||"8y");
+  }
 }
 
 function fallbackMonthlyChart(){
   const st=wkState();
   st.data=null; st.crosshairOn=false; st.hoverIdx=-1;
+  st.lastAria=""; st.lastReadoutIdx=-1; st.lastReadoutData=null;
   if($("chartmode")) $("chartmode").textContent="月頻檢視";
   if($("chartasof")) $("chartasof").textContent="近 8 年";
   if($("chartbar")) $("chartbar").classList.remove("on");
   if($("chartreadout")){$("chartreadout").classList.remove("on");$("chartreadout").textContent="";}
+  if($("chartlive")) $("chartlive").textContent="";
   if($("chartstale")){$("chartstale").classList.remove("on");$("chartstale").textContent="";}
   if($("chartnote")) $("chartnote").textContent=CHART_NOTE_MONTHLY;
   drawChart();
