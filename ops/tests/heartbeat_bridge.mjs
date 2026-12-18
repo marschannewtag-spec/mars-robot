@@ -33,6 +33,8 @@ if (!htmlPath || !scenarioPath) {
   process.exit(2);
 }
 const scenario = JSON.parse(readFileSync(scenarioPath, "utf8"));
+let active = scenario;
+let calls = { heartbeat: 0, manifest: 0, signals: 0 };
 
 function respond(spec) {
   if (spec === null || spec === undefined) {
@@ -55,10 +57,9 @@ const dom = new JSDOM(readFileSync(htmlPath, "utf8"), {
   beforeParse(window) {
     window.fetch = (url) => {
       const u = String(url);
-      // 只攔這兩個端點;其餘(價格、代理、體制訊號)一律失敗,
-      // 它們本來就設計成失敗即靜默,不會干擾 #opsnote。
-      if (u.includes("heartbeat.txt")) return respond(scenario.heartbeat);
-      if (u.includes("manifest.json")) return respond(scenario.manifest);
+      if (u.includes("heartbeat.txt")) { calls.heartbeat++; return respond(active.heartbeat); }
+      if (u.includes("manifest.json")) { calls.manifest++; return respond(active.manifest); }
+      if (u.includes("signals.json")) { calls.signals++; return respond(active.signals); }
       return Promise.reject(new TypeError("bridge: 未攔截的端點"));
     };
     window.AbortController = class {
@@ -84,9 +85,30 @@ if (typeof w.checkOpsHeartbeat !== "function") {
 await new Promise((r) => setTimeout(r, 50));
 
 const el = w.document.getElementById("opsnote");
-process.stdout.write(JSON.stringify({
+const regimeEl = w.document.getElementById("regimepanel");
+const state = () => ({
   on: !!(el && el.classList.contains("on")),
   text: el ? el.textContent : "",
   html: el ? el.innerHTML : "",
-}));
+  regimeOn: !!(regimeEl && regimeEl.classList.contains("on")),
+});
+
+if (scenario.afterRefresh) {
+  const initial = state();
+  calls = { heartbeat: 0, manifest: 0, signals: 0 };
+  active = scenario.afterRefresh;
+  w.document.getElementById("refresh").click();
+  await new Promise((r) => setTimeout(r, 80));
+  process.stdout.write(JSON.stringify({
+    initial,
+    after: state(),
+    refreshCalls: calls,
+  }));
+} else {
+  process.stdout.write(JSON.stringify({
+    on: !!(el && el.classList.contains("on")),
+    text: el ? el.textContent : "",
+    html: el ? el.innerHTML : "",
+  }));
+}
 process.exit(0);

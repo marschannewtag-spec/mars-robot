@@ -757,3 +757,19 @@ def test_the_threshold_text_sits_on_a_flexible_track(css: str) -> None:
             f"軌道內容:{tracks}\n"
             "固定寬度的窄軌放不下門檻文字 —— 它會擠成一行一個字,"
             "而這在離線測試裡沒有其他症狀。")
+
+
+def test_manifest_does_not_lock_screen_orientation() -> None:
+    """`manifest.json` 的 `orientation` 必須是 `any`,不得鎖死 `portrait`。
+
+    鎖定直向會讓手機安裝成 PWA 後無法橫向檢視長歷史圖表。
+    """
+    import json
+
+    mf_path = REPO_ROOT / "manifest.json"
+    assert mf_path.exists(), "找不到 manifest.json"
+    mf = json.loads(mf_path.read_text(encoding="utf-8"))
+    assert mf.get("orientation") == "any", (
+        f"manifest.json 的 orientation 是 {mf.get('orientation')!r},預期 'any' "
+        "(鎖成 portrait 會擋住手機橫向看長圖)"
+    )

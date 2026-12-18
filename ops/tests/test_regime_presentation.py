@@ -330,3 +330,21 @@ def test_the_note_still_says_the_thresholds_are_not_backtested() -> None:
     out = _with_signals(_signals())
     assert "沒有經過回測" in out["note"]
     assert "不改變上方的現金水位" in out["note"]
+
+
+def test_warnband_does_not_double_escape_and_stays_safe() -> None:
+    """`#warnband` 用 `textContent`,不可再包 `esc()` 造成雙重轉義。
+
+    `textContent` 本身就不會把字串當成 HTML 解析 —— 外面再包一層 `esc()`
+    只會讓 `&` 在畫面上變成字面 `&amp;`。同時驗證傳入 HTML 標籤也不會
+    產生任何子節點(防止有人改成裸 `innerHTML`)。
+    """
+    sig = _signals()
+    sig["warning"]["band"] = '留意 & 警戒 <img src=x onerror="alert(1)">'
+    out = _with_signals(sig)
+    assert out["warnband_text"] == '留意 & 警戒 <img src=x onerror="alert(1)">', (
+        f"#warnband 發生雙重轉義或內容不符:{out['warnband_text']!r}")
+    assert "&amp;" not in out["warnband_text"], (
+        f"畫面字面出現 &amp; —— textContent 上多包了 esc():{out['warnband_text']!r}")
+    assert out["warnband_children"] == 0, (
+        f"#warnband 產生了 HTML 子元素 —— 可能被改回未逸出的 innerHTML:{out['warnband_html']!r}")

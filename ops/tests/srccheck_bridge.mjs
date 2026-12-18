@@ -11,7 +11,7 @@
  *
  * 用法:
  *   node tests/srccheck_bridge.mjs <index.html> <scenario>
- * 情境:no_worker | agree | differ | mirror_dead | worker_dead
+ * 情境:no_worker | agree | differ | mirror_dead | worker_dead | twelvedata
  * 輸出 stdout 的 JSON。
  */
 import { readFileSync } from "node:fs";
@@ -24,6 +24,7 @@ if (!htmlPath || !scenario) {
 }
 
 const WORKER = "https://worker.example/sp";
+const API_KEY = "test-td-key";
 
 // ---- 假資料 ---------------------------------------------------------------
 // 40 個月到 2026-10。前面全是 1000,只有最後一個月不同 ——
@@ -43,6 +44,16 @@ function yahooShape(last) {
     indicators: { quote: [{ close: ds.map((_, i) => (i === MONTHS - 1 ? last : 1000)) }] },
   }] } };
 }
+function twelveDataShape(last) {
+  const ds = isoMonths(MONTHS);
+  return {
+    status: "ok",
+    values: ds.map((d, i) => ({
+      datetime: d.toISOString().slice(0, 10),
+      close: String(i === MONTHS - 1 ? last : 1000),
+    })).reverse(),
+  };
+}
 // VIX 平靜(收盤 12、月內高 12)→ VIX 腿 0%,上方水位就等於趨勢腿,好判讀。
 function vixCsv() {
   const rows = ["DATE,HIGH,CLOSE"];
@@ -61,6 +72,8 @@ const SCENARIOS = {
   mirror_dead: { worker: true,  w: 986,  m: null },
   // Worker 掛了 → fetchSP 自己退到鏡像。那時畫面用的就是鏡像,沒有東西要對帳。
   worker_dead: { worker: true,  w: null, m: 958 },
+  // 沒設 Worker、設了 TwelveData key → user:true 同樣要觸發與鏡像的對帳。
+  twelvedata:  { worker: false, key: true, w: null, td: 986, m: 958 },
 };
 const sc = SCENARIOS[scenario];
 if (!sc) {
@@ -86,6 +99,9 @@ let mirrorCalls = 0;
 function fakeFetch(url) {
   const u = String(url);
   if (u === WORKER) return sc.w === null ? dead(500) : ok(yahooShape(sc.w));
+  if (u.startsWith("https://api.twelvedata.com/")) {
+    return sc.td === null || sc.td === undefined ? dead(500) : ok(twelveDataShape(sc.td));
+  }
   if (u.includes("/pwa/sp_monthly.json")) {
     mirrorCalls++;
     return sc.m === null ? dead() : ok(yahooShape(sc.m));
@@ -107,6 +123,7 @@ const dom = new JSDOM(readFileSync(htmlPath, "utf8"), {
     });
     window.localStorage.clear();
     if (sc.worker) window.localStorage.setItem("cwgauge_worker", WORKER);
+    if (sc.key) window.localStorage.setItem("cwgauge_apikey", API_KEY);
   },
 });
 
@@ -130,7 +147,14 @@ const txt = (id) => {
 // 頁面一載入就會自己跑一次 load();等它跑完再數,免得兩次交錯。
 await new Promise((r) => setTimeout(r, 50));
 mirrorCalls = 0;
+let parseCsvCalls = 0;
+const origParseCSV = w.parseCSV;
+w.parseCSV = function (...args) {
+  parseCsvCalls++;
+  return origParseCSV.apply(this, args);
+};
 await w.load(true);
+w.parseCSV = origParseCSV;
 const online = { note: note(), bigpct: txt("bigpct"), momcash: txt("momcash"), src: txt("sfreshd") };
 
 let cache = null;
@@ -152,6 +176,7 @@ process.stdout.write(JSON.stringify({
   scenario,
   online,
   mirrorCalls,
+  parseCsvCalls,
   cacheSrcCheck: cache ? (cache.srcCheck === undefined ? "<缺鍵>" : cache.srcCheck) : "<沒有快取>",
   offline,
 }));

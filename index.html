@@ -519,7 +519,7 @@
     <p style="margin-top:9px"><b>即時資料:</b> VIX 來自 CBOE 官方日K;S&P 趨勢腿來自 Yahoo ^GSPC 日K 的月收盤。兩者都由本專案的每日自動流程在伺服器端抓取後發布,瀏覽器直接讀(免金鑰、免代理,反映到昨收)—— 設定區那兩欄留空就好。鏡像抓不到才依序退回 CORS 代理、最後退回 Shiller 月頻(那是<b>月均價</b>定義,與基準不同,畫面會顯示警示列)。離線時顯示上次抓到的值。</p>
     <p style="margin-top:9px"><b>適用範圍:</b> 本工具針對<b>美國大盤股市(S&P 500 等廣基指數)</b>的多空方向設計,VIX 反映的是美股整體系統性風險。①月頻訊號,非日內;②現金水位本身<b>不含</b>信用利差,信用面只以下方「早期警訊」的垃圾債需求子指標<b>間接</b>觀察,且該層不參與計算;③僅供研究,非投資建議,盈虧自負。</p>
     <p style="margin-top:9px"><b>為什麼「早期警訊」是分開的一層:</b> 上方兩腿的階梯與門檻由 1990 起 440 個月的凍結基準釘住,那是判斷「有沒有改壞」的唯一依據。把未回測的新訊號併進那個數字,會同時失去基準與驗證能力 —— 所以新訊號一律平行呈現,由你決定要不要動手,程式不替你改水位。</p>
-    <p style="margin-top:9px;color:var(--faint)">資料源 · <a href="https://www.cboe.com/tradable_products/vix/vix_historical_data/" target="_blank">CBOE VIX</a> · <a href="https://finance.yahoo.com/quote/%5EGSPC" target="_blank">Yahoo ^GSPC</a> · <a href="https://github.com/datasets/s-and-p-500" target="_blank">s-and-p-500</a> · <a href="https://twelvedata.com" target="_blank">Twelve Data</a></p>
+    <p style="margin-top:9px;color:var(--faint)">資料源 · <a href="https://www.cboe.com/tradable_products/vix/vix_historical_data/" target="_blank" rel="noopener noreferrer">CBOE VIX</a> · <a href="https://finance.yahoo.com/quote/%5EGSPC" target="_blank" rel="noopener noreferrer">Yahoo ^GSPC</a> · <a href="https://github.com/datasets/s-and-p-500" target="_blank" rel="noopener noreferrer">s-and-p-500</a> · <a href="https://twelvedata.com" target="_blank" rel="noopener noreferrer">Twelve Data</a></p>
   </div>
 </details>
 
@@ -1224,8 +1224,9 @@ async function load(force){
     ]);
     const [vt,vlive]=withLiveVixRow(vtRaw,quote);
     const vliveAt=liveQuoteTime(quote,vlive!==null);
-    const data=compute(spRes.spArr,parseCSV(vt)); data.src=spRes.src; data.altDef=!!spRes.altDef; data.vixLive=vlive; data.vixLiveAt=vliveAt;
-    const srcCheck=await crossCheckSP(spRes,parseCSV(vt),force); data.srcCheck=srcCheck;
+    const vixRows=parseCSV(vt);
+    const data=compute(spRes.spArr,vixRows); data.src=spRes.src; data.altDef=!!spRes.altDef; data.vixLive=vlive; data.vixLiveAt=vliveAt;
+    const srcCheck=await crossCheckSP(spRes,vixRows,force); data.srcCheck=srcCheck;
     const at=Date.now();
     try{localStorage.setItem(LS,JSON.stringify({vt,vlive,vliveAt,spArr:spRes.spArr,src:spRes.src,altDef:!!spRes.altDef,srcCheck,at}));}catch(e){}
     render(data,at,false);
@@ -1235,11 +1236,11 @@ async function load(force){
     $("err").style.display="block";
     $("err").textContent=painted
       ? "目前離線或來源無回應 — 顯示上次抓到的資料。連線後按「更新」即可刷新。"
-      : "無法抓取資料"+(getKey()?"(API key 可能錯誤或額度用盡,可清空 key 改用月頻)":"")+"。請確認網路後重試。";
+      : "無法抓取資料"+(getKey()?"(API key 可能錯誤或額度用盡,可清空 key 改用預設的本專案資料鏡像)":"")+"。請確認網路後重試。";
   }finally{btn.classList.remove("spin");}
 }
 
-$("refresh").onclick=()=>load(true);
+$("refresh").onclick=()=>{load(true);checkOpsHeartbeat(true);checkRegime(true);};
 // auto-refresh when returning to app if data >6h old
 document.addEventListener("visibilitychange",()=>{
   if(document.visibilityState==="visible"){
@@ -1289,8 +1290,8 @@ function opsDataStalled(days){
 }
 // monitorAlive=false 代表「問不到心跳」,不是「心跳停了」—— 那種時候只能
 // 沿用舊判準說話,不得升級成更確定的指控。
-function checkOpsDataAge(monitorAlive){
-  fetchT(OPS_MANIFEST,null,6000)
+function checkOpsDataAge(monitorAlive,force){
+  fetchT(OPS_MANIFEST,force?{cache:"reload"}:null,6000)
     .then(r=>r.ok?r.json():Promise.reject(new Error(r.status)))
     .then(m=>{
       const ts=Object.values(m||{}).map(v=>Date.parse(v&&v.fetched_at)).filter(isFinite);
@@ -1301,22 +1302,22 @@ function checkOpsDataAge(monitorAlive){
     })
     .catch(()=>{});   // 刻意吞掉,理由見上
 }
-function checkOpsHeartbeat(){
-  fetchT(OPS_HEARTBEAT,null,6000)
+function checkOpsHeartbeat(force){
+  fetchT(OPS_HEARTBEAT,force?{cache:"reload"}:null,6000)
     .then(r=>r.ok?r.text():Promise.reject(new Error(r.status)))
     .then(txt=>{
       const beat=Date.parse(String(txt).trim());
       if(!isFinite(beat))throw new Error("heartbeat 解析不出來");
       const days=Math.floor((Date.now()-beat)/864e5);
       if(days>=OPS_STALE_DAYS){opsMonitorDead(days);return;}
-      checkOpsDataAge(true);
+      checkOpsDataAge(true,force);
     })
     // heartbeat.txt 抓不到(離線、404、內容壞掉)時退回舊判準。
     // 【失敗即靜默仍然成立】—— 退回去的那條路自己以空 catch 收尾,
     // 離線時兩邊都失敗,畫面上不會出現任何東西。這一點由
     // tests/test_ops_heartbeat.py 用 jsdom 真的跑過六個分支驗證,
     // 不再只是比對 catch 的字串形狀。
-    .catch(()=>checkOpsDataAge(false));
+    .catch(()=>checkOpsDataAge(false,force));
 }
 checkOpsHeartbeat();
 
@@ -1371,7 +1372,7 @@ function renderRegime(s){
   const n=warn.n_triggered, tot=warn.n_usable;
   $("warncount").textContent=n+" / "+tot;
   $("warncount").style.color=n===0?"var(--teal)":(n<=2?"var(--amber)":"var(--orange)");
-  $("warnband").textContent=esc(warn.band||"");
+  $("warnband").textContent=warn.band||"";
   $("warnband").style.color=n===0?"var(--teal)":(n<=2?"var(--amber)":"var(--orange)");
 
   $("flaglist").innerHTML=warn.flags.map(f=>{
@@ -1403,7 +1404,7 @@ function renderRegime(s){
 
   $("regimepanel").classList.add("on");
 }
-function checkRegime(){
+function checkRegime(force){
   // ⚠ 兩個 catch,不是一個。2026-11-02 之前這裡只有一個 `.catch(()=>{})`
   //   包住整條鏈 —— 於是【抓不到資料】與【渲染自己丟例外】在畫面上
   //   長得一模一樣:面板都是默默不出現。
@@ -1414,7 +1415,7 @@ function checkRegime(){
   //
   //   這正是本 repo 在 autofix_gate.py 開頭抱怨的同一件事:
   //   「沒有 token 而安靜跳過,和修好了,在輸出上長得一樣。」
-  fetchT(OPS_SIGNALS,null,6000)
+  fetchT(OPS_SIGNALS,force?{cache:"reload"}:null,6000)
     .then(r=>r.ok?r.json():Promise.reject(new Error(r.status)))
     .then(s=>{
       // 渲染的錯要出聲(console),但不得把頁面其他部分帶倒 —— 這一塊是輔助讀數。
@@ -1429,8 +1430,8 @@ function refreshKeyStatus(){
   const k=getKey();
   if($("apikey")) $("apikey").value=k;
   if($("keystatus")){
-    $("keystatus").textContent = k? "✓ 已設定 — 趨勢腿使用即時 SPY" : "未設定 — 趨勢腿使用 Shiller 月頻(延遲)";
-    $("keystatus").style.color = k? "var(--teal)" : "var(--faint)";
+    $("keystatus").textContent = k? "✓ 已設定 — 趨勢腿使用即時 SPY" : "未設定 — 使用本專案資料鏡像(每日,需要盤中即時再填)";
+    $("keystatus").style.color = "var(--teal)";
   }
 }
 if($("savekey")) $("savekey").onclick=()=>{

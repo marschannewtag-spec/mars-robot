@@ -8,9 +8,11 @@
 
 from __future__ import annotations
 
+import io
 import json
 import re
 import subprocess
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -286,12 +288,16 @@ def test_panel_is_hidden_until_data_arrives(html: str) -> None:
 def test_external_strings_are_escaped_before_innerhtml(html: str) -> None:
     """signals.json 帶有外部來源的字串(國發會燈號、錯誤訊息)。
 
-    CLAUDE.md 第四道防線:外部內容必須淨化才能進入會被渲染的地方。
+    CLAUDE.md 第四道防線:外部內容進 innerHTML 必須經 esc();
+    走 textContent 的節點(如 #warnband)則不得進 innerHTML,也不應再包 esc() 造成雙重轉義。
     """
     block = html[html.index("function renderRegime"):html.index("function checkRegime")]
     for field in ("f.label", "f.detail", "f.rule", "f.source", "f.why"):
         assert f"esc({field})" in block, f"{field} 未經 esc() 就進了 innerHTML"
-    assert "esc(warn.band" in block
+    assert '$("warnband").innerHTML' not in block, "#warnband 不可改用 innerHTML"
+    assert re.search(r'\$\("warnband"\)\.textContent\s*=\s*warn\.band', block), (
+        "#warnband 應直接以 textContent 寫入 warn.band(不需再包 esc())"
+    )
     assert "esc(n)" in block, "市場名稱未逸出"
 
 
@@ -420,3 +426,39 @@ def test_a_successful_but_empty_response_is_not_reported_as_a_failure(
     assert "0 天" in empty, f"空回應那一格應該說清楚拿到 0 天:{empty!r}"
     assert "Error" in broken, f"真的失敗那一格應該帶例外類別:{broken!r}"
     assert empty != broken, "兩種狀態在報告上長得一樣"
+
+
+def test_fetch_ndc_parses_quoted_fields_with_commas(monkeypatch) -> None:
+    """NDC CSV 若含引號與逗號(例如備註欄或表頭),必須用標準庫 csv 正確解析。
+
+    裸 `split(",")` 會把引號裡的逗號切斷,造成該列欄數不等於表頭而被靜默丟棄 ——
+    最新一個月若是那一列,就會默默退回上個月而不報錯。
+    """
+    csv_text = (
+        '\ufeff"Date","景氣對策信號綜合分數","景氣對策信號","領先指標不含趨勢指數","備註,說明"\n'
+        '202606,32,黃紅,100.5,正常\n'
+        '"202607","35","黃紅","101.2","出口,消費回溫"\n'
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(fetch_signals.NDC_MEMBER, csv_text.encode("utf-8"))
+    zip_bytes = buf.getvalue()
+    meta_bytes = json.dumps(
+        {"result": {"distribution": [{"resourceDownloadUrl": "https://ndc.example/data.zip"}]}}
+    ).encode("utf-8")
+
+    def fake_get(url: str, headers=None, retries: int = 3) -> bytes:
+        if url == fetch_signals.NDC_META:
+            return meta_bytes
+        if url == "https://ndc.example/data.zip":
+            return zip_bytes
+        raise AssertionError(f"非預期網址:{url}")
+
+    monkeypatch.setattr(fetch_signals, "_get", fake_get)
+    got = fetch_signals.fetch_ndc()
+    assert got["month"] == "2026-07", f"含引號逗號的最新列被丟掉了:{got}"
+    assert got["score"] == 35.0
+    assert got["light"] == "黃紅"
+    assert got["leading_ex_trend"] == 101.2
+    assert got["leading_mom"] == 0.7
+    assert got["n_months"] == 2

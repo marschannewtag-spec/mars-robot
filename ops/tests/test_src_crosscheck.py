@@ -91,3 +91,30 @@ def test_the_note_survives_the_offline_cache_path(scenario: str, on: bool) -> No
     assert got["offline"]["painted"], got
     assert got["offline"]["note"] == got["online"]["note"], got
     assert got["offline"]["note"]["on"] is on, got
+
+
+def test_twelvedata_user_source_triggers_crosscheck() -> None:
+    """設了 TwelveData key(沒設 Worker)→ 同樣是 user:true,必須與鏡像對帳。
+
+    只測 Worker 的話,TwelveData 分支漏掉 `user:true` 不會被任何測試抓到。
+    """
+    got = _run("twelvedata")
+    note = got["online"]["note"]
+    assert got["mirrorCalls"] == 1, f"TwelveData 路徑沒有抓鏡像對帳:mirrorCalls={got['mirrorCalls']}"
+    assert note["on"], got
+    assert "SPY/TwelveData" in note["text"], note
+    assert "30%" in note["text"] and "60%" in note["text"], note
+    assert got["online"]["bigpct"] == "30%", "對帳只提示,不得改寫 TwelveData 算出的水位"
+    assert got["online"]["momcash"] == "30%", got["online"]
+    assert "SPY/TwelveData" in got["online"]["src"], got["online"]
+    assert got["cacheSrcCheck"]["state"] == "differ", got
+    assert got["offline"]["painted"] and got["offline"]["note"] == note, got
+
+
+@pytest.mark.parametrize("scenario", ["differ", "no_worker", "twelvedata"])
+def test_load_parses_vix_csv_only_once(scenario: str) -> None:
+    """load() 取得 VIX CSV 後只解析一次,compute() 與 crossCheckSP() 共用結果。"""
+    got = _run(scenario)
+    assert got["parseCsvCalls"] == 1, (
+        f"[{scenario}] load() 呼叫了 {got['parseCsvCalls']} 次 parseCSV(),預期 1 次"
+    )
