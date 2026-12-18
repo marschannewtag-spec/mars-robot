@@ -98,6 +98,7 @@ def test_core_readout_ids_are_present(defined_ids: list[str]) -> None:
         "defnote",    # 價格定義退回的警示列
         "lagnote",    # 資料落後的警示列
         "opsnote",    # 心跳指示器
+        "srcnote",    # 使用者設定的 S&P 來源與鏡像對不上的警示列
         "regimepanel",  # 體制面板
         "err",        # 錯誤列
     }

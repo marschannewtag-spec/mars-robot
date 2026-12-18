@@ -299,6 +299,10 @@ mom_cash」,字串比對會把那段說明本身判成違規,逼人刪掉最該�
 - **外部字串一律 `esc()`**:`signals.json` 帶有外部來源的值(國發會燈號、
   錯誤訊息),直接進 `innerHTML` 等於把被入侵的資料源變成 XSS 入口。
   對應四道防線的第 4 條。
+- **使用者自己的 S&P 來源要和鏡像對帳**:設了 Worker 或 TwelveData 時,`load()` 另外抓
+  鏡像、用**同一支 `compute()`** 重算趨勢腿,水位不同就亮 `#srcnote`;鏡像抓不到就說
+  「沒對帳」,不靜默。只提示,**不改上方的現金水位**。`test_src_crosscheck.py` 釘住。
+  (2026-12-18 實測:手機設 Worker、電腦沒設,同一天 42% vs 60%,畫面上無從得知。)
 - **路徑由測試綁死**:`OPS_SIGNALS` 必須等於 `fetch_signals.SIGNALS_PATH`
   相對 repo root 的路徑,且必須指向 `ops-data` 分支。心跳就踩過這個坑
   (寫成 `data/manifest.json`,實際是 `ops/data/manifest.json`),

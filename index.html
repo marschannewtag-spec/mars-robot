@@ -433,6 +433,7 @@
   <div class="defnote" id="defnote"></div>
   <div class="defnote" id="lagnote"></div>
   <div class="defnote" id="opsnote"></div>
+  <div class="defnote" id="srcnote"></div>
 
   <div class="rule r-legs"></div>
 
@@ -617,6 +618,7 @@ function paintFromCache(o){
   // 舊版快取沒有 vlive 這個鍵,讀到 undefined 就當作沒有,不需要遷移。
   try{ const data=compute(o.spArr,parseCSV(o.vt)); data.src=o.src; data.altDef=!!o.altDef;
        data.vixLive=o.vlive||null; data.vixLiveAt=o.vliveAt||"";
+       data.srcCheck=o.srcCheck||null;  // 舊版快取沒有這個鍵 → 不顯示,不需要遷移
        render(data,o.at,true); return true; }
   catch(e){ dropCache(); return false; }
 }
@@ -800,7 +802,7 @@ async function fetchSP(force){
     try{
       const j=await fetchT(worker,opt,8000).then(r=>{if(!r.ok)throw 0;return r.json()});
       const spArr=spFromYahoo(j);
-      if(spArr.length>=13) return {spArr, src:"每日 · 自有Worker"};
+      if(spArr.length>=13) return {spArr, src:"每日 · 自有Worker", user:true};
       throw new Error("Worker 資料不足");
     }catch(err){ /* 退到下一層 */ }
   }
@@ -811,7 +813,7 @@ async function fetchSP(force){
       if(j.status==="error") throw new Error(j.message||"API error");
       const spArr=spFromTwelveData(j);
       if(spArr.length<13) throw new Error("歷史太短");
-      return {spArr, src:"即時 · SPY/TwelveData"};
+      return {spArr, src:"即時 · SPY/TwelveData", user:true};
     }catch(err){ /* 退到資料鏡像 */ }
   }
   // 2) 本專案的資料鏡像 —— 免金鑰、免代理的預設路徑。
@@ -1052,6 +1054,50 @@ function renderTemp(uni,momC,vixC){
   // 就貼在它講的那個數字旁邊。在這裡再說一次,讀的人得把視線移回去找。
 }
 
+// 使用者自己設定的 S&P 來源(Worker / TwelveData)和本專案鏡像對帳。
+//
+// 為什麼要有這一條(2026-12-18 實測):同一個使用者,手機設了 Worker、電腦沒設,
+// 同一天兩邊顯示 42% 與 60%。手機的 Worker 算出乖離 -1.4%,鏡像是 -4.2% ——
+// 趨勢腿一個 30%、一個 60%。fetchSP 的順序是「Worker 成功就不看鏡像」,
+// 所以兩個來源各說各話,畫面上沒有任何一處看得出來。
+// 這是這個 repo 最常出的 bug 家族:同一份事實兩個定義,沒有人對帳。
+//
+// 判準是【趨勢腿的現金水位】不同,不是價格差幾 %:使用者照著的是水位,
+// 價格差一點但落在同一級,輸出完全一樣,那不是要叫的事。
+// 兩邊都丟進同一支 compute()、配同一份 VIX —— 不另寫一份趨勢腿公式,
+// 否則對帳工具自己就成了第三個定義。
+//
+// 只提示,不改上方的現金水位:哪個來源對,這段程式碼不知道,也不該替使用者決定。
+// 鏡像抓不到時說「沒對帳」,不靜默 —— 一個沒在量的閘門比沒有閘門更糟,
+// 而「沒檢查」和「檢查過、一致」必須長得不一樣。
+async function crossCheckSP(spRes,vixRows,force){
+  if(!spRes||!spRes.user) return null;
+  let mir=null;
+  try{
+    const j=await fetchT(SP_MIRROR,force?{cache:"reload"}:{},6000).then(r=>{if(!r.ok)throw 0;return r.json()});
+    const a=spFromYahoo(j); if(a.length>=13) mir=a;
+  }catch(e){ /* 下面回報「沒對帳」 */ }
+  if(!mir) return {state:"unchecked", src:spRes.src};
+  const leg=d=>({c:d.momC, mom:d.sLast.mom, ym:d.sLast.ym});
+  const mine=leg(compute(spRes.spArr,vixRows)), other=leg(compute(mir,vixRows));
+  return {state: mine.c===other.c ? "agree" : "differ", src:spRes.src, mine, mirror:other};
+}
+function renderSrcNote(chk){
+  const el=$("srcnote"); if(!el) return;
+  const pc=c=>Math.round(c*100)+"%", dev=m=>(m*100).toFixed(1)+"%";
+  let html="";
+  if(chk&&chk.state==="differ"){
+    html="<b>兩個 S&P 來源算出不同的趨勢腿</b>:你設定的「"+esc(chk.src)+"」是 <b>"+pc(chk.mine.c)+"</b>"
+      +"(乖離 "+dev(chk.mine.mom)+" · "+esc(chk.mine.ym)+"),本專案鏡像是 <b>"+pc(chk.mirror.c)+"</b>"
+      +"(乖離 "+dev(chk.mirror.mom)+" · "+esc(chk.mirror.ym)+")。"
+      +"上方的現金水位用的是你設定的來源。清空設定裡的那一欄,就會改用本專案鏡像。";
+  }else if(chk&&chk.state==="unchecked"){
+    html="你設定的「"+esc(chk.src)+"」這次<b>沒有和本專案鏡像對帳</b>(鏡像抓不到),不知道兩者是否一致。";
+  }
+  el.classList.toggle("on", !!html);
+  el.innerHTML=html;
+}
+
 function render(data,fetchedAt,fromCache){
   const {sLast,vLast,rLast,momC,vixC,uni,hist}=data;
   const pct=Math.round(uni*100);
@@ -1104,6 +1150,8 @@ function render(data,fetchedAt,fromCache){
   $("lagnote").innerHTML = parts.length
     ? parts.join("<br>")+"<br>來源恢復後會自動更新。"
     : "";
+
+  renderSrcNote(data.srcCheck);
 
   $("allin").classList.toggle("on", uni===0);
   renderTemp(uni,momC,vixC);
@@ -1177,8 +1225,9 @@ async function load(force){
     const [vt,vlive]=withLiveVixRow(vtRaw,quote);
     const vliveAt=liveQuoteTime(quote,vlive!==null);
     const data=compute(spRes.spArr,parseCSV(vt)); data.src=spRes.src; data.altDef=!!spRes.altDef; data.vixLive=vlive; data.vixLiveAt=vliveAt;
+    const srcCheck=await crossCheckSP(spRes,parseCSV(vt),force); data.srcCheck=srcCheck;
     const at=Date.now();
-    try{localStorage.setItem(LS,JSON.stringify({vt,vlive,vliveAt,spArr:spRes.spArr,src:spRes.src,altDef:!!spRes.altDef,at}));}catch(e){}
+    try{localStorage.setItem(LS,JSON.stringify({vt,vlive,vliveAt,spArr:spRes.spArr,src:spRes.src,altDef:!!spRes.altDef,srcCheck,at}));}catch(e){}
     render(data,at,false);
   }catch(e){
     const o=readCache();
