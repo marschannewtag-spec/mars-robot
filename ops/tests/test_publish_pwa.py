@@ -368,6 +368,7 @@ def test_a_failed_artifact_leaves_the_previous_version_untouched(
                                             "vix": vix_daily}[name])
     publish_pwa.publish(out_dir=tmp_path)
     before = (tmp_path / publish_pwa.VIX_DAILY).read_text(encoding="utf-8")
+    before_weekly = (tmp_path / publish_pwa.WEEKLY_CHART).read_text(encoding="utf-8")
     assert len(before) > 1000
 
     def fake_load(name, **kw):
@@ -378,8 +379,10 @@ def test_a_failed_artifact_leaves_the_previous_version_untouched(
     monkeypatch.setattr(publish_pwa.fetch_data, "load", fake_load)
     summary = publish_pwa.publish(out_dir=tmp_path)
     after = (tmp_path / publish_pwa.VIX_DAILY).read_text(encoding="utf-8")
+    after_weekly = (tmp_path / publish_pwa.WEEKLY_CHART).read_text(encoding="utf-8")
     assert after == before, "失敗的那一份被動到了"
-    assert summary["errors"].keys() == {"vix"}
+    assert after_weekly == before_weekly, "失敗的 weekly 舊版被動到了"
+    assert summary["errors"].keys() == {"vix", "weekly"}
 
 
 def test_an_empty_aggregation_raises_instead_of_publishing_nothing(
@@ -396,9 +399,10 @@ def test_an_empty_aggregation_raises_instead_of_publishing_nothing(
                         lambda name, **kw: {"sp_daily": empty_sp,
                                             "vix": empty_vix}[name])
     summary = publish_pwa.publish(out_dir=tmp_path)
-    assert summary["errors"].keys() == {"sp", "vix"}
+    assert summary["errors"].keys() == {"sp", "vix", "weekly"}
     assert not (tmp_path / publish_pwa.SP_MONTHLY).exists()
     assert not (tmp_path / publish_pwa.VIX_DAILY).exists()
+    assert not (tmp_path / publish_pwa.WEEKLY_CHART).exists()
 
 
 # --------------------------------------------------------------------------
