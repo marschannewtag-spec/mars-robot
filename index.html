@@ -36,7 +36,7 @@
          中性化之後每一組文字對比全部上升,沒有一組下降(見 POSTMORTEMS)。 */
     --ink:#0C0D0F; --surf:#15171A; --surf2:#1E2024; --line:#2A2C30;
     --text:#FFFFFF; --muted:#B4B4B4; --faint:#949494;
-    --teal:#5EEAD4; --amber:#FBBF24; --orange:#FB923C; --rose:#F43F5E;
+    --teal:#5EEAD4; --amber:#FBBF24; --orange:#FB923C; --rose:#F54B68;
     /* 軌道底色:所有長條的空軌道共用這一個,不要各自寫 #0c1322。 */
     --track:rgba(255,255,255,.10);
 
@@ -67,7 +67,7 @@
   *{box-sizing:border-box;margin:0;padding:0}
   /* 深色底上瀏覽器預設的焦點框幾乎看不見 —— 鍵盤使用者等於沒有游標。 */
   :where(a,button,summary,input,canvas):focus-visible{
-    outline:2px solid var(--teal);outline-offset:2px;border-radius:6px}
+    outline:2px solid var(--teal);outline-offset:2px;border-radius:var(--r-sm)}
   /* 0.7s 的色條動畫對前庭失調的人不友善。系統層級已經有這個偏好設定了,照做就好。 */
   @media(prefers-reduced-motion:reduce){
     *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;
@@ -243,7 +243,8 @@
     border-radius:999px;padding:4px 10px;min-height:28px;
     font:600 var(--fz-note) var(--sans);font-variant-numeric:tabular-nums;
     cursor:pointer;transition:.15s;white-space:nowrap}
-  .cpill:hover{border-color:var(--muted);color:var(--text)}
+  .cpill:hover{border-color:var(--teal);color:var(--text)}
+  .cpill:active{transform:scale(.97)}
   .cpill.on{background:var(--surf2);border-color:var(--teal);color:var(--teal)}
   .chartreadout{display:none;margin-bottom:6px;padding:5px 9px;border-radius:var(--r-sm);
     background:var(--surf2);border:1px solid var(--line);
@@ -267,10 +268,10 @@
     font-variant-numeric:tabular-nums}
   .ddverdict{font:400 var(--fz-note)/1.6 var(--sans);color:var(--muted)}
   .oddrows{display:flex;flex-direction:column;gap:4px}
-  /* opacity .62 在這個底色上讓「還沒走到」的那幾列仍讀得出來 ——
+  /* opacity .72 在這個底色上讓「還沒走到」的那幾列仍讀得出來(--muted 在 --surf 上 5.06:1 ≥ 4.5) ——
      它們正是這張表要給的脈絡(「再深的那幾階多久一次」)。 */
   .oddrow{display:grid;grid-template-columns:48px 1fr 70px;align-items:center;gap:10px;
-    padding:5px 8px;border-radius:var(--r-sm);opacity:.62;transition:.3s}
+    padding:5px 8px;border-radius:var(--r-sm);opacity:.72;transition:.3s}
   .oddrow.hit{opacity:1}
   .oddrow.cur{background:rgba(251,191,36,.10);outline:1px solid rgba(251,191,36,.4)}
   .oddrow .od{font:700 var(--fz-body) var(--mono);color:var(--text)}
@@ -314,9 +315,13 @@
     margin-bottom:9px;font:600 var(--fz-lab) var(--sans);color:var(--muted)}
   .warnhead b{font:700 var(--fz-h) var(--mono);font-variant-numeric:tabular-nums}
   /* 警訊列:六條長一樣。顏色只表達風險程度,不表達分類。 */
-  .flag{border:1px solid var(--line);border-radius:var(--r-sm);margin-bottom:6px}
+  .flag{border:1px solid var(--line);border-radius:var(--r-sm);margin-bottom:6px;transition:border-color .15s}
+  .flag:has(>summary:hover){border-color:var(--teal)}
   .flag>summary{display:grid;grid-template-columns:14px 1fr auto;align-items:center;gap:9px;
-    padding:9px 12px;cursor:pointer;list-style:none;font-size:var(--fz-body)}
+    padding:9px 12px;cursor:pointer;list-style:none;font-size:var(--fz-body);transition:color .15s,opacity .15s}
+  .flag>summary:hover{color:var(--text)}
+  .flag:not(.on)>summary:hover .fl{color:var(--text)}
+  .flag>summary:active{opacity:.82}
   .flag>summary::-webkit-details-marker{display:none}
   .flag .dot{width:8px;height:8px;border-radius:50%;background:var(--faint);justify-self:center}
   .flag .fl{font-weight:600;color:var(--muted);min-width:0}
@@ -339,10 +344,14 @@
     padding:1px 6px;border-radius:5px;color:var(--teal);font-variant-numeric:tabular-nums}
 
   /* ── 7. 技術說明與資料設定:兩個一模一樣的收合區,預設收合 ───────── */
-  details.block{padding:0 var(--pad)}
+  details.block{padding:0 var(--pad);transition:border-color .15s}
+  details.block:has(>summary:hover){border-color:var(--teal)}
   details.block>summary{cursor:pointer;list-style:none;display:flex;
     justify-content:space-between;align-items:center;gap:10px;
-    padding:13px 0;font:600 var(--fz-body) var(--sans);color:var(--muted)}
+    padding:13px 0;font:600 var(--fz-body) var(--sans);color:var(--muted);transition:color .15s,opacity .15s}
+  details.block>summary:hover{color:var(--text)}
+  details.block>summary:hover .mk{color:var(--teal)}
+  details.block>summary:active{opacity:.82}
   details.block>summary::-webkit-details-marker{display:none}
   details.block[open]>summary{color:var(--text)}
   /* 「＋」不動的話,展開後它還在說「可以展開」。轉 45° 變成「×」= 可收合。 */
@@ -364,12 +373,13 @@
     border-radius:var(--r-sm);padding:9px 11px;color:var(--text);
     font:var(--fz-note) var(--sans);margin-top:6px}
   .fine button{background:var(--surf2);color:var(--text);border:1px solid var(--line);
-    border-radius:var(--r-sm);padding:9px 14px;font:600 var(--fz-body) var(--sans);cursor:pointer}
+    border-radius:var(--r-sm);padding:9px 14px;font:600 var(--fz-body) var(--sans);cursor:pointer;transition:.15s}
   .fine button:hover{border-color:var(--teal)}
+  .fine button:active{transform:scale(.97)}
   .frow{display:flex;gap:var(--s2);margin-top:13px;align-items:center}
   a{color:var(--teal);text-decoration:none}
 
-  #err{display:none;background:rgba(244,63,94,.1);border:1px solid var(--rose);color:#ffd3da;
+  #err{display:none;background:rgba(245,75,104,.1);border:1px solid var(--rose);color:#ffd3da;
     border-radius:var(--r);padding:13px 15px;margin-top:var(--gap);
     font:400 var(--fz-body)/1.5 var(--sans)}
   .skel{color:var(--faint)}
@@ -948,10 +958,10 @@ function compute(spArr,vixRows){
 //   提亮成 #5EEAD4(0.660)之後八個階梯值才真的一路變深。
 //   由 test_the_colour_ramp_only_gets_darker 釘住。
 function riskColor(c){ // 0..1 cash -> color
-  const stops=[[0,[94,234,212]],[.25,[251,191,36]],[.55,[251,146,60]],[1,[244,63,94]]];
+  const stops=[[0,[94,234,212]],[.25,[251,191,36]],[.55,[251,146,60]],[1,[245,75,104]]];
   for(let i=0;i<stops.length-1;i++){const[a,ca]=stops[i],[b,cb]=stops[i+1];
     if(c<=b){const t=(c-a)/(b-a||1);return`rgb(${ca.map((v,j)=>Math.round(v+(cb[j]-v)*t)).join(",")})`;}}
-  return"rgb(244,63,94)";
+  return"rgb(245,75,104)";
 }
 // ⚠ 只回【動作】,不回分級名稱。
 // 分級名稱(平靜/警戒/高風險/極端)由下面溫度列的 #tempstate 說,而且只說一次。
@@ -1490,7 +1500,9 @@ checkRegime();
 // 提醒「週線資料停在 YYYY-MM-DD,比上方讀數舊」。缺資料與沒觸發長得不一樣。
 const OPS_WEEKLY="https://raw.githubusercontent.com/marschannewtag-spec/mars-robot/ops-data/ops/data/pwa/weekly_chart.json";
 const WEEKLY_MIN_SPAN=12;
-const WEEKLY_BAND_ALPHA=0.18;
+// 週線背景色帶透明度隨現金水位線性遞增(0.12–0.30),讓小減碼(24%/30%)與全現金(90%/100%)一眼可辨
+const WEEKLY_BAND_ALPHA_MIN=0.12;
+const WEEKLY_BAND_ALPHA_MAX=0.30;
 
 function wkState(){
   if(!wkState.s){
@@ -1544,9 +1556,15 @@ function fmtPrice(v){
   return Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g,",");
 }
 
+function weeklyBandAlpha(cash){
+  if(!(cash>0))return 0;
+  const clamped=Math.min(1,cash);
+  return +(WEEKLY_BAND_ALPHA_MIN+(WEEKLY_BAND_ALPHA_MAX-WEEKLY_BAND_ALPHA_MIN)*clamped).toFixed(3);
+}
+
 function weeklyBandColor(cash){
   if(!(cash>0))return null;
-  return riskColor(cash).replace("rgb(","rgba(").replace(")",","+WEEKLY_BAND_ALPHA+")");
+  return riskColor(cash).replace("rgb(","rgba(").replace(")",","+weeklyBandAlpha(cash)+")");
 }
 
 function weeklyReadoutParts(row,mMap){
@@ -1730,7 +1748,7 @@ function drawWeeklyChart(){
     return pad.t+ih*(1-(v-yMin)/(yMax-yMin||1));
   };
 
-  // 1) 每個月垂直背景色帶(cash=0 不畫;顏色 = riskColor(月現金水位),透明度 18%)
+  // 1) 每個月垂直背景色帶(cash=0 不畫;顏色 = riskColor(月現金水位),透明度隨水位遞增 0.12–0.30)
   const bStart=Math.max(0,i0-1), bEnd=Math.min(len-1,i1+1);
   ctx.save();
   ctx.beginPath(); ctx.rect(pad.l,pad.t,iw,ih); ctx.clip();

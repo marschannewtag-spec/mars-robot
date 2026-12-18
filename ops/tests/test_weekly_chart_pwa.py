@@ -135,7 +135,7 @@ def test_crosshair_readout_matches_weekly_data_on_three_dates(interactions_run: 
                 assert "(雙腿)" in ro, f"應標雙腿:{ro!r}"
 
 
-def test_monthly_bands_use_riskColor_and_skip_zero_cash(interactions_run: dict) -> None:
+def test_monthly_bands_use_riskColor_and_skip_zero_cash(html: str, interactions_run: dict) -> None:
     """月背景色帶必須使用 riskColor(monthly cash) 並跳過 cash=0。"""
     inter = interactions_run["interactions"]
     assert inter["allBandsValid"], (
@@ -144,17 +144,69 @@ def test_monthly_bands_use_riskColor_and_skip_zero_cash(interactions_run: dict) 
     assert len(inter["drawnBands"]) >= 3, (
         f"全段歷史至少應有多種現金水位色階,實際只畫出 {inter['drawnBands']}"
     )
+    # 從 :root 的 --rose 解析 RGB,避免測試裡硬編第二份副本與 index.html 漂移
+    m_rose = re.search(r"--rose\s*:\s*#([0-9a-fA-F]{6})", html)
+    assert m_rose, "在 index.html 找不到 :root 的 --rose"
+    hx = m_rose.group(1)
+    rose_rgb = f"{int(hx[0:2], 16)},{int(hx[2:4], 16)},{int(hx[4:6], 16)}"
+
     # 檢查 2008-10 (cash=1.0 -> rose) 與 2020-03 (cash=1.0 -> rose) 色帶真的出現在畫布上
     rose_band = next(p["expectedBandColor"] for p in inter["probes"] if p["monthly"]["cash"] == 1.0)
-    assert rose_band.startswith("rgba(244,63,94,"), f"cash=1.0 應對應 --rose:{rose_band}"
+    assert rose_band.startswith(f"rgba({rose_rgb},"), f"cash=1.0 應對應 --rose ({rose_rgb}):{rose_band}"
     assert rose_band in inter["drawnBands"], (
         f"100% 現金的 rose 色帶 {rose_band} 沒有畫出來:{inter['drawnBands']}"
     )
+    assert inter["riskColorOverflowMatchesFull"], "riskColor(>1) 回退色與 riskColor(1.0) 不一致"
     # cash=0 絕不能畫出 teal 色帶
     for c in inter["drawnBands"]:
         assert not c.startswith("rgba(94,234,212,"), (
             f"cash=0 的月份不該畫背景色帶,卻出現 teal:{c}"
         )
+
+
+def test_weekly_band_alpha_scales_monotonically_with_cash_and_skips_zero(
+    interactions_run: dict,
+) -> None:
+    """階段 5 週線背景色帶可分辨度:
+      - cash=0 不畫(回傳 null,畫布無對應色帶)
+      - 透明度隨 cash 單調不減,且高水位(100%)嚴格比小減碼(24%)更不透明,
+        落在約 0.12–0.30 範圍內,且確實畫在畫布上
+    """
+    inter = interactions_run["interactions"]
+    entries = inter["bandByCash"]
+    assert entries and entries[0]["cash"] == 0, f"樣本缺少 cash=0:{entries}"
+    assert entries[0]["color"] is None, f"cash=0 必須不畫(null),實際:{entries[0]}"
+
+    pos = [e for e in entries if e["cash"] > 0]
+    assert len(pos) >= 5, f"正現金水位階梯只有 {len(pos)} 階,不足以驗證單調性:{pos}"
+
+    rgba_re = re.compile(r"^rgba\(\d+,\d+,\d+,([\d.]+)\)$")
+    parsed: list[tuple[float, float, str]] = []
+    for e in pos:
+        m = rgba_re.fullmatch(e["color"] or "")
+        assert m, f"cash={e['cash']} 的色帶格式不是 rgba(r,g,b,a):{e['color']!r}"
+        alpha = float(m.group(1))
+        assert 0.12 <= alpha <= 0.30, (
+            f"cash={e['cash']} 的色帶 alpha={alpha} 超出 0.12–0.30 規格範圍"
+        )
+        parsed.append((e["cash"], alpha, e["color"]))
+
+    # 單調不減
+    for (c0, a0, _), (c1, a1, _) in zip(parsed, parsed[1:]):
+        assert a1 >= a0, (
+            f"色帶透明度未隨現金水位單調不減:cash={c0} alpha={a0} > cash={c1} alpha={a1}"
+        )
+
+    # 嚴格拉開小減碼與全現金的差距(避免退回定值 0.18 仍靜靜通過)
+    lo_cash, lo_alpha, lo_col = parsed[0]
+    hi_cash, hi_alpha, hi_col = parsed[-1]
+    assert hi_alpha - lo_alpha >= 0.08, (
+        f"全現金({hi_cash*100:.0f}%, alpha={hi_alpha})與小減碼({lo_cash*100:.0f}%, alpha={lo_alpha})"
+        "透明度差距過小,在暗底上仍分不出來"
+    )
+    # 確認畫布上真的畫出了高、低兩種透明度的色帶
+    assert lo_col in inter["drawnBands"], f"低水位色帶 {lo_col} 未出現在畫布:{inter['drawnBands']}"
+    assert hi_col in inter["drawnBands"], f"高水位色帶 {hi_col} 未出現在畫布:{inter['drawnBands']}"
 
 
 def test_canvas_respects_dpr_and_css_height_without_squashing(ok_run: dict) -> None:

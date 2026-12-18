@@ -773,3 +773,193 @@ def test_manifest_does_not_lock_screen_orientation() -> None:
         f"manifest.json 的 orientation 是 {mf.get('orientation')!r},預期 'any' "
         "(鎖成 portrait 會擋住手機橫向看長圖)"
     )
+
+
+# ==========================================================================
+# 7. WCAG AA 對比度與互動狀態統一(階段 5 美術與可讀性)
+# ==========================================================================
+
+def _css_rules(css: str) -> list[tuple[str, str]]:
+    """逐層解析 CSS 規則,回傳 `(單一選擇器, 宣告區塊)`(跳過 @keyframes,展開 @media 與逗號群組)。"""
+    out: list[tuple[str, str]] = []
+
+    def _walk(src: str) -> None:
+        i, n = 0, len(src)
+        while i < n:
+            while i < n and src[i].isspace():
+                i += 1
+            if i >= n:
+                break
+            open_idx = src.find("{", i)
+            if open_idx < 0:
+                break
+            header = src[i:open_idx].strip()
+            depth, k = 0, open_idx
+            while k < n:
+                if src[k] == "{":
+                    depth += 1
+                elif src[k] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                k += 1
+            body = src[open_idx + 1:k]
+            i = k + 1
+            if header.startswith("@keyframes"):
+                continue
+            if header.startswith("@media"):
+                _walk(body)
+                continue
+            # 拆逗號,但不要拆 :where(...) / :has(...) 括號裡的逗號
+            parts, cur, pdepth = [], [], 0
+            for ch in header:
+                if ch == "(":
+                    pdepth += 1
+                elif ch == ")":
+                    pdepth = max(0, pdepth - 1)
+                if ch == "," and pdepth == 0:
+                    parts.append("".join(cur).strip())
+                    cur = []
+                else:
+                    cur.append(ch)
+            if cur:
+                parts.append("".join(cur).strip())
+            for sel in parts:
+                if sel:
+                    out.append((sel, body))
+
+    _walk(css)
+    return out
+
+
+def _prop(block: str, prop: str) -> str | None:
+    """從單一 CSS 宣告區塊讀出某個屬性的值(精確比對屬性名,避免 border-color 誤撞 color)。"""
+    m = re.search(r"(?:^|;)\s*" + re.escape(prop) + r"\s*:\s*([^;]+)", block)
+    return m.group(1).strip() if m else None
+
+
+def test_rose_and_oddrow_meet_wcag_aa_and_four_stops_stay_monotonically_darker(css: str) -> None:
+    """階段 5 對比度守衛:
+      1. `--rose` 在 `--surf2`(.hero 背景)上對比 ≥ 4.5:1(WCAG AA 小字門檻)
+      2. `.oddrow`(未到達回撤列)的文字疊在 `--surf` 上對比 ≥ 4.5:1
+      3. 四階語意色(`--teal` → `--amber` → `--orange` → `--rose`)相對亮度嚴格遞減
+    """
+    surf = _rgba(_token(css, "--surf"))[:3]
+    surf2 = _rgba(_token(css, "--surf2"))[:3]
+
+    # 1) --rose on --surf2
+    rose_hex = _token(css, "--rose")
+    rose_rgb = _rgba(rose_hex)[:3]
+    rose_cr = _contrast(rose_rgb, surf2)
+    assert rose_cr >= 4.5, (
+        f"--rose ({rose_hex}) 在 --surf2 ({_token(css, '--surf2')}) 上對比只有 "
+        f"{rose_cr:.2f}:1,低於 WCAG AA 小字門檻 4.5:1"
+    )
+
+    # 2) .oddrow 未到達列文字(.oddrow .oev)經 opacity 疊在 --surf 上
+    op_decls = _decl(css, ".oddrow", "opacity")
+    assert op_decls, "找不到 `.oddrow` 的 opacity —— 前提變了,請重寫這條"
+    odd_opacity = float(op_decls[0])
+    assert 0 < odd_opacity <= 1, f"`.oddrow` opacity 異常:{odd_opacity}"
+
+    oev_colors = _decl(css, ".oddrow .oev", "color")
+    assert oev_colors, "找不到 `.oddrow .oev` 的 color"
+    oev_rgb = _rgba(_resolve(css, oev_colors[0]))[:3]
+    eff_rgb = tuple(odd_opacity * c + (1 - odd_opacity) * d for c, d in zip(oev_rgb, surf))
+    odd_cr = _contrast(eff_rgb, surf)
+    assert odd_cr >= 4.5, (
+        f"`.oddrow`(opacity={odd_opacity}) 的 {oev_colors[0]} 疊在 --surf 上對比只有 "
+        f"{odd_cr:.2f}:1,低於 WCAG AA 小字門檻 4.5:1"
+    )
+
+    # 3) 四階風險色相對亮度嚴格遞減(水位越高顏色越深)
+    names = ["--teal", "--amber", "--orange", "--rose"]
+    lums = [(n, _token(css, n), _luminance(_rgba(_token(css, n))[:3])) for n in names]
+    for (n0, c0, l0), (n1, c1, l1) in zip(lums, lums[1:]):
+        assert l0 > l1, (
+            f"四階語意色亮度未嚴格遞減:{n0}({c0})={l0:.4f} <= {n1}({c1})={l1:.4f}"
+        )
+
+
+def test_interactive_controls_share_unified_hover_active_focus_states(css: str) -> None:
+    """階段 5 互動狀態統一守衛:
+      1. `:focus-visible` 涵蓋所有可點/可聚焦元素(a/button/summary/input/canvas)且具 ≥2px 外框
+      2. 所有可點元件(`#refresh`、`.cpill`、`.fine button`、`.flag>summary`、`details.block>summary`)
+         共用同一套 `--teal` hover 邊框語彙與 `:active` 按壓回饋
+      3. 選中的膠囊 `.cpill.on` 文字對比 ≥ 4.5:1
+    """
+    rules = _css_rules(css)
+    by_sel: dict[str, list[str]] = {}
+    for sel, body in rules:
+        by_sel.setdefault(sel, []).append(body)
+
+    surf = _rgba(_token(css, "--surf"))[:3]
+    surf2 = _rgba(_token(css, "--surf2"))[:3]
+
+    # 1) :focus-visible 2px 外框
+    fv_rules = [(sel, body) for sel, body in rules if sel.endswith(":focus-visible")]
+    assert fv_rules, "找不到 :focus-visible 規則 —— 鍵盤使用者沒有焦點外框"
+    covered_tags: set[str] = set()
+    has_2px_outline = False
+    for sel, body in fv_rules:
+        m_where = re.fullmatch(r":where\(([^)]+)\):focus-visible", sel)
+        if m_where:
+            covered_tags |= {t.strip() for t in m_where.group(1).split(",")}
+        else:
+            covered_tags.add(sel.removesuffix(":focus-visible").strip())
+        outline = _prop(body, "outline") or ""
+        m_w = re.search(r"(\d+(?:\.\d+)?)px", outline)
+        m_c = re.search(r"(var\(--[\w-]+\)|#[0-9a-fA-F]{6}|rgba?\([^)]+\))", outline)
+        if m_w and float(m_w.group(1)) >= 2.0 and m_c:
+            col = _over(css, m_c.group(1), surf2)
+            if _contrast(col, surf2) >= 3.0 and _contrast(col, surf) >= 3.0:
+                has_2px_outline = True
+    missing_fv = sorted({"a", "button", "summary", "input", "canvas"} - covered_tags)
+    assert not missing_fv, f":focus-visible 漏掉可聚焦元素:{missing_fv}"
+    assert has_2px_outline, ":focus-visible 缺少 ≥2px 且具足量對比(≥3:1)的 outline"
+
+    # 2) 按鈕與膠囊:共用 var(--teal) hover 邊框 + :active 按壓回饋
+    for ctrl in ("#refresh", ".cpill", ".fine button"):
+        hover_blocks = by_sel.get(f"{ctrl}:hover", [])
+        assert hover_blocks, f"`{ctrl}` 缺少 :hover 規則"
+        hover_borders = [_prop(b, "border-color") for b in hover_blocks]
+        assert "var(--teal)" in hover_borders, (
+            f"`{ctrl}:hover` 邊框色為 {hover_borders},應統一為 var(--teal)"
+        )
+        active_blocks = by_sel.get(f"{ctrl}:active", [])
+        assert active_blocks, f"`{ctrl}` 缺少 :active 規則"
+        assert any(_prop(b, "transform") or _prop(b, "opacity") for b in active_blocks), (
+            f"`{ctrl}:active` 沒有宣告 transform 或 opacity 按壓回饋"
+        )
+
+    # 3) <summary> 展開列:共用 var(--teal) hover 邊框 + 文字高亮 + :active 按壓回饋
+    for container, summary in ((".flag", ".flag>summary"), ("details.block", "details.block>summary")):
+        c_hover = by_sel.get(f"{container}:has(>summary:hover)", []) + by_sel.get(f"{container}:hover", [])
+        assert c_hover, f"`{container}` 缺少 summary hover 邊框規則"
+        c_borders = [_prop(b, "border-color") for b in c_hover]
+        assert "var(--teal)" in c_borders, (
+            f"`{container}` hover 邊框色為 {c_borders},應統一為 var(--teal)"
+        )
+        s_hover = by_sel.get(f"{summary}:hover", [])
+        assert s_hover and any(_prop(b, "color") for b in s_hover), (
+            f"`{summary}:hover` 缺少文字色回饋"
+        )
+        s_active = by_sel.get(f"{summary}:active", [])
+        assert s_active and any(_prop(b, "opacity") or _prop(b, "transform") for b in s_active), (
+            f"`{summary}:active` 缺少按壓回饋"
+        )
+
+    # 4) 選中膠囊 .cpill.on 文字對比 ≥ 4.5
+    on_blocks = by_sel.get(".cpill.on", [])
+    assert on_blocks, "找不到 `.cpill.on` 規則"
+    on_fg = next((_prop(b, "color") for b in reversed(on_blocks) if _prop(b, "color")), None)
+    on_bg = next((_prop(b, "background") or _prop(b, "background-color")
+                  for b in reversed(on_blocks)
+                  if _prop(b, "background") or _prop(b, "background-color")), None)
+    assert on_fg and on_bg, f"`.cpill.on` 缺少 color({on_fg}) 或 background({on_bg})"
+    bg_rgb = surf if on_bg == "transparent" else _over(css, on_bg, surf)
+    fg_rgb = _over(css, on_fg, bg_rgb)
+    pill_cr = _contrast(fg_rgb, bg_rgb)
+    assert pill_cr >= 4.5, (
+        f"選中膠囊 `.cpill.on` ({on_fg} on {on_bg}) 對比只有 {pill_cr:.2f}:1,低於 4.5:1"
+    )
