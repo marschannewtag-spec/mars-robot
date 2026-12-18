@@ -320,3 +320,53 @@ process.stdout.write(JSON.stringify({ keystatusUnset, errWithKey }));
     assert "Shiller" not in err and "月頻" not in err, (
         f"抓取錯誤提示仍叫人改用月頻,與 {DEFAULT_TIER} 矛盾:{err!r}"
     )
+
+
+def test_workerstatus_and_keystatus_share_unset_and_set_colors(index_html: Path) -> None:
+    """4-D: #workerstatus 與 #keystatus 未設定一律用 --faint,已設定一律用 --teal。"""
+    require_js_bridge(
+        "驗證 index.html 設定區 #workerstatus 與 #keystatus 的顏色語意一致,"
+        "避免相鄰兩個未設定狀態一綠一灰。")
+    script = """
+import { readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
+const html = readFileSync(process.argv[1], "utf8");
+function probe(worker, key) {
+  const dom = new JSDOM(html, {
+    runScripts: "dangerously",
+    pretendToBeVisual: true,
+    url: "http://localhost/",
+    beforeParse(window) {
+      window.fetch = () => Promise.reject(new TypeError("offline"));
+      window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+      Object.defineProperty(window.navigator, "serviceWorker", {
+        value: { register: () => Promise.reject(new Error("disabled")) },
+        configurable: true,
+      });
+      window.localStorage.clear();
+      if (worker) window.localStorage.setItem("cwgauge_worker", worker);
+      if (key) window.localStorage.setItem("cwgauge_apikey", key);
+    },
+  });
+  const d = dom.window.document;
+  return {
+    workerColor: d.getElementById("workerstatus").style.color,
+    keyColor: d.getElementById("keystatus").style.color,
+  };
+}
+process.stdout.write(JSON.stringify({
+  unset: probe("", ""),
+  set: probe("https://example.workers.dev", "demo-key"),
+}));
+"""
+    proc = subprocess.run(
+        ["node", "--input-type=module", "-e", script, str(index_html)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        cwd=OPS_ROOT, timeout=120,
+    )
+    assert proc.returncode == 0, f"jsdom 執行失敗:\n{proc.stderr}"
+    got = json.loads(proc.stdout)
+    assert got["unset"]["workerColor"] == "var(--faint)", got
+    assert got["unset"]["keyColor"] == "var(--faint)", got
+    assert got["set"]["workerColor"] == "var(--teal)", got
+    assert got["set"]["keyColor"] == "var(--teal)", got
