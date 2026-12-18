@@ -132,13 +132,13 @@ levelColor(float c) =>
     c >= 1.00 ? #F54B68 :
       c >= 0.66 ? #FB923C :
       c >= 0.42 ? #FBBF24 :
-      c >  0.0  ? #FBBF24 : #2DD4BF
+      c >  0.0  ? #FBBF24 : #5EEAD4
 
 plot(cashPct, "建議現金比重%", color=levelColor(cash), linewidth=2, style=plot.style_stepline)
 plot(showLegs and hasSignal ? mc * 100.0 : na, "趨勢動能腿%",
      color=color.new(#8A9CB8, 25), linewidth=1, style=plot.style_stepline)
 plot(showLegs and hasSignal ? vc * 100.0 : na, "VIX領先腿%",
-     color=color.new(#2DD4BF, 25), linewidth=1, style=plot.style_stepline)
+     color=color.new(#5EEAD4, 25), linewidth=1, style=plot.style_stepline)
 
 // 階梯刻度:上排是 VIX 腿的門檻,下排標出動能腿獨有的 30/60
 hline(100, "100", color=color.new(color.red,    60), linestyle=hline.style_dotted)
