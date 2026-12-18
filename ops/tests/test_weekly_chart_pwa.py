@@ -7,7 +7,8 @@
   3. 新鮮度:一律顯示週線最後日期;週線月份早於上方讀數 → 琥珀色行出現;同月 → 不出現;缺月水位說「缺資料」不畫 0%
   4. 硬邊界:圖的程式不寫任何核心讀數節點、不呼叫核心計算(照 test_pwa_regime_layer_does_not_touch_the_cash_number)
   5. 互動與無障礙:區間切換(3年/8年/15年/全段預設對數)、線性/對數切換、鍵盤左右鍵逐週移動、縮放邊界、VIX 切換、n=1 不除零
-  6. 路徑與文件契約:OPS_WEEKLY 對齊 publish_pwa.py、CODEX.md §4.1 同步、sw.js CACHE 已 +1
+  6. 路徑與文件契約:OPS_WEEKLY 對齊 publish_pwa.py、CODEX.md §4.1 同步
+  7. 讀數列在窄螢幕不得把「現金 %」藏起來(CSS 靜態守衛;寬度實測在瀏覽器做)
 """
 
 from __future__ import annotations
@@ -318,7 +319,7 @@ def test_single_row_boundary_never_divides_by_zero() -> None:
 
 
 # ==========================================================================
-# 6. URL / SW / CODEX.md §4.1 契約
+# 6. URL / CODEX.md §4.1 契約(OPS_WEEKLY 走 raw.githubusercontent,SW 不快取)
 # ==========================================================================
 
 def test_ops_weekly_url_matches_publish_pwa_and_is_cross_origin(html: str) -> None:
@@ -355,9 +356,13 @@ def test_readout_line_wraps_instead_of_hiding_the_cash_value() -> None:
     真正的寬度驗證在瀏覽器實看時做。
     """
     html = INDEX.read_text(encoding="utf-8")
-    m = re.search(r"\.chartreadout\{[^}]*\}", html)
-    assert m, "找不到 .chartreadout 的 CSS 規則"
-    rule = m.group(0)
-    assert "nowrap" not in rule, "讀數列不得 nowrap:窄螢幕會把最後的現金 % 擠到看不見的地方"
-    assert "overflow-x:auto" not in rule and "overflow-x:hidden" not in rule, \
-        "讀數列不得橫向捲動/裁切:藏起來的正好是現金 %"
+    style = html[html.index("<style>"):html.index("</style>")]
+    style = re.sub(r"/\*.*?\*/", "", style, flags=re.S)  # 註解裡寫「為什麼不准 nowrap」不算違規
+    # 掃**每一個**選到 .chartreadout 本身的規則(含 @media 覆寫),不只第一個
+    rules = re.findall(r"\.chartreadout\s*\{[^}]*\}", style)
+    assert rules, "找不到 .chartreadout 的 CSS 規則"
+    hide = re.compile(r"overflow(?:-x)?\s*:\s*(?:auto|hidden|scroll|clip)")
+    for rule in rules:
+        assert not re.search(r"white-space\s*:\s*nowrap", rule), \
+            f"讀數列不得 nowrap:窄螢幕會把最後的現金 % 擠到看不見的地方 —— {rule}"
+        assert not hide.search(rule), f"讀數列不得橫向捲動/裁切:藏起來的正好是現金 % —— {rule}"
