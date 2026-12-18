@@ -1,12 +1,13 @@
-"""週線互動圖資料管線 —— publish_pwa._publish_weekly / weekly_chart_payload。
+"""週線互動圖資料管線 —— publish_pwa._publish_weekly / weekly_chart_payload 與線上健檢。
 
-釘住階段 3 規格的六個不變量:
-  1. 結構緊湊(陣列的陣列 + columns 表頭 + generated_at + note)且嚴格 JSON(allow_nan=False),大小 < 150 KB
-  2. 週界以 UTC 週一到週日分組:跨年不拆週、週中/週五假日取最後交易日、不出現週六/週日
-  3. VIX 該週高點取日內 HIGH,不是最高收盤(HIGH 缺漏才退回 CLOSE)
-  4. monthly 現金水位直接呼叫 engine.py 且不 shift,與 engine 對 fixtures 逐月完全相等
-  5. 截斷未來資料不改變過去週與月(無前視)
-  6. weekly 失敗時 sp/vix 兩份既有鏡像照樣發布,且 main() 只有在全敗時才回非零
+釘住週線管線規格的核心不變量:
+  - 結構緊湊(陣列的陣列 + columns 表頭 + generated_at + note)且嚴格 JSON(allow_nan=False),大小 < 150 KB,欄位與 index.html 對帳
+  - 週界以 UTC 週一到週日分組並取 S&P 與 VIX 共同交易日:跨年不拆週、假日不混入隔日 VIX、不出現週六/週日
+  - VIX 該週高點取截至該共同交易日的日內 HIGH,不是最高收盤(HIGH 缺漏才退回 CLOSE)
+  - monthly 現金水位直接呼叫 engine.py 且不 shift,與 engine 對 fixtures 逐月完全相等
+  - 截斷未來資料不改變過去週與月(無前視)
+  - weekly 失敗時 sp/vix 兩份既有鏡像照樣發布,且 main() 只有在全敗時才回非零
+  - check_published_weekly 以消費端嚴格判準驗證並接入 run_all(),獨立於 mirror_is_serving()
 """
 
 from __future__ import annotations

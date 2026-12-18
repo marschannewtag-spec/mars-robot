@@ -464,7 +464,7 @@ def test_publish_runs_after_the_health_check() -> None:
     **只有** `check_sources_reachable()` 抓成功才會落地
     (原始 CSV 不進版控,workflow 也只從 ops-data 取回 manifest 與 health_log)。
 
-    排到前面去的話:兩個發布物都 `FileNotFoundError` → `publish()` 兩邊都記
+    排到前面去的話:各發布物都 `FileNotFoundError` → `publish()` 全部記
     errors → 鏡像沿用分支上的舊版 → **每天都沿用,永遠不更新**,
     而那一步掛著 `continue-on-error` 所以 run 還是綠的。
 

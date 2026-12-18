@@ -4,11 +4,10 @@
  * Canvas 2D context,把 DOM 狀態、讀數列、月色帶顏色與互動結果吐成 JSON。
  *
  * 用法:
- *   node tests/weekly_chart_bridge.mjs <index.html> <scenario> [payload.json]
+ *   node tests/weekly_chart_bridge.mjs <index.html> <scenario> [payload.json] [nowIso]
  *
- * 情境:
- *   ok | stale | http_404 | bad_json | bad_schema | empty_rows |
- *   single_row | missing_monthly | interactions
+ * 情境清單以本檔 makeWeeklyResponse() 的 switch 為準(涵蓋正常、失敗退回、
+ * 新鮮度邊界、單邊壞值、無效日期、前景刷新、競態與互動/無障礙/效能邊界)。
  */
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";

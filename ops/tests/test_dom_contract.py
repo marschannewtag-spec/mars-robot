@@ -2,7 +2,7 @@
 
 ## 為什麼需要這個檔
 
-`index.html` 有 870+ 行,而 **CSS 與 DOM 結構幾乎沒有任何測試**。
+`index.html` 把 CSS / HTML / JS 全部內嵌在單一檔案裡,而 **CSS 與 DOM 結構幾乎沒有任何測試**。
 既有的測試都在驗「計算對不對」(`test_parity`)或「某幾個特定節點有沒有被碰」
 (`test_signals_contract`),沒有一條在問最基本的那件事:
 

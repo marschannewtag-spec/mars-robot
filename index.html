@@ -616,7 +616,7 @@
 //       於是趨勢腿每天默默退回 Shiller 月均價 —— 那個定義與回測基準不同,
 //       在 17.3% 的月份會給出不同的現金建議。連紅 47 天沒人知道。
 //
-// 現在的路:每日 workflow 在 server 端抓(沒有 CORS 問題),寫成下面這兩個檔
+// 現在的路:每日 workflow 在 server 端抓(沒有 CORS 問題),寫成對應的靜態資料檔
 //           推到 ops-data 分支,瀏覽器直接讀 raw.githubusercontent.com ——
 //           那個網域送 `Access-Control-Allow-Origin: *`(2026-10-19 實測)。
 //           不需要代理、不需要金鑰、不需要自架 Cloudflare Worker。
@@ -1506,8 +1506,10 @@ checkRegime();
 // 【失敗即靜默】抓不到、404、JSON 壞、結構不對或週線為空 → 退回既有月圖 drawChart(),
 // 圖標題旁標「月頻檢視」,絕不顯示錯誤、絕不影響上方。
 //
-// 【新鮮度】週線最後日期一律顯示在圖上;若該日期的月份早於上方讀數月份,亮琥珀色行
-// 提醒「週線資料停在 YYYY-MM-DD,比上方讀數舊」。缺資料與沒觸發長得不一樣。
+// 【新鮮度】週線最後日期一律顯示在圖上;三種情境會亮琥珀色行 #chartstale:
+//   (1) 週線月份早於上方讀數月份(落後);
+//   (2) 週線最後日期距今超過 WEEKLY_STALE_DAYS(10 天);
+//   (3) 週線月份晚於上方讀數月份(時點錯位)。缺資料與沒觸發長得不一樣。
 const OPS_WEEKLY="https://raw.githubusercontent.com/marschannewtag-spec/mars-robot/ops-data/ops/data/pwa/weekly_chart.json";
 const WEEKLY_STALE_DAYS=10;   // 週線停更超過 10 天即警示(對齊 config.yml pwa.weekly.max_age_days)
 const WEEKLY_MIN_SPAN=12;

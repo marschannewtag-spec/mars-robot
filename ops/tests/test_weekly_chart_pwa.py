@@ -1,14 +1,13 @@
 """階段 4:週線互動圖 PWA 消費端契約與行為測試。
 
 在 jsdom 裡載入線上真的在跑的 `index.html`,透過 `weekly_chart_bridge.mjs`
-驗證六組規格不變量:
-  1. 失敗即靜默:404 / 壞 JSON / 結構錯 / 空資料 → 退回月圖(標「月頻檢視」)、無錯誤、上方讀數逐字不變
-  2. 週線正常:十字線讀數與 weekly 資料對得上(挑 3 個日期)、月色帶顏色 = riskColor(monthly cash)、cash=0 不畫
-  3. 新鮮度:一律顯示週線最後日期;週線月份早於上方讀數 → 琥珀色行出現;同月 → 不出現;缺月水位說「缺資料」不畫 0%
-  4. 硬邊界:圖的程式不寫任何核心讀數節點、不呼叫核心計算(照 test_pwa_regime_layer_does_not_touch_the_cash_number)
-  5. 互動與無障礙:區間切換(3年/8年/15年/全段預設對數)、線性/對數切換、鍵盤左右鍵逐週移動、縮放邊界、VIX 切換、n=1 不除零
-  6. 路徑與文件契約:OPS_WEEKLY 對齊 publish_pwa.py、CODEX.md §4.1 同步
-  7. 讀數列在窄螢幕不得把「現金 %」藏起來(CSS 靜態守衛;寬度實測在瀏覽器做)
+驗證下列規格不變量:
+  - 失敗即靜默:404 / 壞 JSON / 結構錯 / 空資料 / 單邊壞值 / 無效日曆日期 → 退回月圖(標「月頻檢視」)、無錯誤、上方讀數逐字不變
+  - 週線正常:十字線讀數與 weekly 資料對得上、月色帶顏色與透明度單調遞增且跳過 cash=0、Canvas 色票與 :root 對帳
+  - 新鮮度:必顯示週線最後日期;月份落後 / 逾 10 天 / 時點錯位 → #chartstale 出現;缺月水位說「缺資料」不畫 0%
+  - 硬邊界:圖的程式不寫任何核心讀數節點、不呼叫核心計算(照 test_pwa_regime_layer_does_not_touch_the_cash_number)
+  - 互動、無障礙與效能:區間/刻度重載保留、滾輪/拖曳/觸控/縮放邊界、鍵盤 aria-live 播報、同尺寸不重建 canvas、讀數列窄螢幕不隱藏現金 %
+  - 路徑與文件契約:OPS_WEEKLY 對齊 publish_pwa.py、WEEKLY_STALE_DAYS 對齊 config.yml、CODEX.md §4.1 同步
 """
 
 from __future__ import annotations
