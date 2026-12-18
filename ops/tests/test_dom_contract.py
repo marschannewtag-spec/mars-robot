@@ -142,3 +142,18 @@ def test_every_target_blank_link_has_noopener(html: str) -> None:
     assert not bad, (
         f"以下 target=_blank 連結缺少 rel=\"noopener\":{bad}"
     )
+
+
+def test_page_has_single_main_landmark_wrapping_content(html: str) -> None:
+    """F: 頁面主內容必須包在唯一的 <main> 地標裡(滿足 axe landmark-one-main / region)。"""
+    opens = re.findall(r"<main\b[^>]*>", html)
+    closes = re.findall(r"</main>", html)
+    assert len(opens) == 1 and len(closes) == 1, f"<main> 數量異常: opens={len(opens)}, closes={len(closes)}"
+
+    header_end = html.index("</header>")
+    main_start = html.index("<main")
+    main_end = html.index("</main>")
+    assert header_end < main_start < main_end, "<main> 必須位於 </header> 之後"
+    main_body = html[main_start:main_end]
+    for marker in ('id="err"', 'class="hero"', 'id="chartpanel"', 'id="regimepanel"'):
+        assert marker in main_body, f"<main> 內缺少主要內容區塊 {marker}"

@@ -391,6 +391,24 @@ def test_wheel_drag_touch_and_zoom_crosshair_edge_behaviors(fixtures_weekly_json
     assert ed["beforeReloadManual"]["range"] is None
     assert ed["afterReloadManual"] == ed["beforeReloadManual"]
 
+    # E1/E2/E3/E4: 無障礙同步與效能快取
+    ap = ed["a11yPerf"]
+    assert f"目前檢視 {ap['dragHoverDate']}" in ap["dragAria"], f"E1: 拖曳中 aria-label 晚一幀:{ap}"
+    assert f"目前檢視 {ap['dateAfterTouchStart']}" in ap["ariaAfterTouchStart"], f"E1: touchstart 漏更新 aria-label:{ap}"
+    assert "目前檢視" not in ap["ariaAfterLeave"], f"E1: mouseleave 殘留舊檢視日期:{ap}"
+    assert ap["ariaWrites"] == 0, f"E1: 相同狀態重呼 updateWeeklyAria 竟重寫 {ap['ariaWrites']} 次"
+
+    assert ap["liveAfterMouse"] == "", f"E2: 滑鼠移動不應寫入 aria-live:{ap['liveAfterMouse']!r}"
+    assert ap["liveAfterTouch"] == "", f"E2: 觸控不應寫入 aria-live:{ap['liveAfterTouch']!r}"
+    assert ap["keyDate"] in ap["liveAfterKey"] and "S&P" in ap["liveAfterKey"] and "VIX" in ap["liveAfterKey"] and "現金" in ap["liveAfterKey"], (
+        f"E2: 鍵盤步進未將數值摘要寫入 #chartlive:{ap['liveAfterKey']!r}"
+    )
+
+    assert ap["resizeWrites"] == 0, f"E3: 同尺寸重繪竟重設 canvas width/height {ap['resizeWrites']} 次"
+    assert ap["rectCallsDuringDrag"] == 0, f"E4: 拖曳移動不該重叫 getBoundingClientRect({ap['rectCallsDuringDrag']} 次)"
+    assert ap["pressedWrites"] == 0, f"E4: range 已為 null 後不該再重跑 syncWeeklyControls({ap['pressedWrites']} 次)"
+    assert ap["readoutWrites"] == 0, f"E4: 同 idx 不該重建 #chartreadout.innerHTML({ap['readoutWrites']} 次)"
+
     # 1-F: 單指垂直捲動鎖定後早退不改 hoverIdx 與讀數,且不 preventDefault;非 cancelable 水平事件不拋錯
     assert ed["afterTouchVert"]["locked"] == "v"
     assert ed["afterTouchVert"]["hoverIdx"] == ed["idxAfterTouchStart"]
@@ -488,6 +506,12 @@ def test_range_scale_keyboard_zoom_and_vix_interactions(interactions_run: dict) 
     assert ch["showVix"] is False
     assert ch["canvasRole"] == "img"
     assert ch["canvasTabindex"] == "0"
+    assert ch["canvasAriaDescribedby"] == "chartnote"
+    for key in ("ArrowLeft", "ArrowRight", "Home", "End", "+", "-", "Escape"):
+        assert key in (ch["canvasAriaKeyshortcuts"] or ""), f"E5: aria-keyshortcuts 缺少 {key}"
+    assert ch["chartstaleRole"] == "status", f"E2: #chartstale 缺少 role=status:{ch['chartstaleRole']!r}"
+    assert ch["chartliveAriaLive"] == "polite", f"E2: #chartlive 缺少 aria-live=polite:{ch['chartliveAriaLive']!r}"
+    assert "sr-only" in (ch["chartliveClass"] or ""), f"E2: #chartlive 應為視覺隱藏(.sr-only):{ch['chartliveClass']!r}"
     assert "線性刻度" in ch["canvasAriaLabel"]
 
     # 區間切換改變可見範圍: 3y < 8y < 15y < all

@@ -397,6 +397,11 @@ function chartSnapshot() {
     canvasRole: cv.getAttribute("role"),
     canvasTabindex: cv.getAttribute("tabindex"),
     canvasAriaLabel: cv.getAttribute("aria-label"),
+    canvasAriaDescribedby: cv.getAttribute("aria-describedby"),
+    canvasAriaKeyshortcuts: cv.getAttribute("aria-keyshortcuts"),
+    chartstaleRole: el("chartstale").getAttribute("role"),
+    chartliveAriaLive: el("chartlive").getAttribute("aria-live"),
+    chartliveClass: el("chartlive").className,
     canvasWidth: cv.width,
     canvasHeight: cv.height,
     clientWidth: cv.clientWidth,
@@ -759,6 +764,91 @@ if (scenario === "edge_interactions") {
   await flush();
   const afterReloadManual = { range: st.range, scale: st.scale, start: st.start, end: st.end };
 
+  // E1 / E2 / E3 / E4: 無障礙同步與效能快取驗證
+  w.setWeeklyRange("8y");
+  await flush();
+  const liveEl = el("chartlive");
+  liveEl.textContent = "";
+
+  // E2: 滑鼠移動與觸控不寫 #chartlive
+  cv.dispatchEvent(new w.MouseEvent("mousemove", { clientX: 300, bubbles: true }));
+  await flush();
+  const liveAfterMouse = liveEl.textContent;
+  cv.dispatchEvent(makeTouchEv("touchstart", [{ clientX: 320, clientY: 100 }]));
+  await flush();
+  const ariaAfterTouchStart = cv.getAttribute("aria-label");
+  const dateAfterTouchStart = rows[st.hoverIdx][0];
+  const liveAfterTouch = liveEl.textContent;
+  cv.dispatchEvent(makeTouchEv("touchend", []));
+
+  // E1: 拖曳中 aria-label 與當前 hoverIdx 同步(不晚一幀),且 mouseleave 清除目前檢視
+  cv.dispatchEvent(new w.MouseEvent("mousedown", { button: 0, clientX: 300, bubbles: true }));
+  let rectCallsDuringDrag = 0;
+  const origGetRect = cv.getBoundingClientRect.bind(cv);
+  cv.getBoundingClientRect = () => { rectCallsDuringDrag++; return origGetRect(); };
+  w.dispatchEvent(new w.MouseEvent("mousemove", { clientX: 360, bubbles: true }));
+  const dragHoverDate = rows[st.hoverIdx][0];
+  const dragAria = cv.getAttribute("aria-label");
+  // 第二次以後移動不再呼叫 syncWeeklyControls(已為 range===null)
+  let pressedWrites = 0;
+  const rangeBtn = bar.querySelector('[data-range="8y"]');
+  const origBtnSetAttr = rangeBtn.setAttribute.bind(rangeBtn);
+  rangeBtn.setAttribute = (k, v) => { if (k === "aria-pressed") pressedWrites++; return origBtnSetAttr(k, v); };
+  w.dispatchEvent(new w.MouseEvent("mousemove", { clientX: 400, bubbles: true }));
+  w.dispatchEvent(new w.MouseEvent("mousemove", { clientX: 420, bubbles: true }));
+  rangeBtn.setAttribute = origBtnSetAttr;
+  cv.getBoundingClientRect = origGetRect;
+  w.dispatchEvent(new w.MouseEvent("mouseup", { bubbles: true }));
+
+  // E1: 鍵盤檢視後 mouseleave 必須清除 aria-label 的「目前檢視」,同時驗證 E2 鍵盤寫入 #chartlive
+  cv.dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+  await flush();
+  const liveAfterKey = liveEl.textContent;
+  const keyDate = rows[st.hoverIdx][0];
+  cv.dispatchEvent(new w.MouseEvent("mouseleave", { bubbles: false }));
+  await flush();
+  const ariaAfterLeave = cv.getAttribute("aria-label");
+
+  // E1 快取: 相同狀態重呼 updateWeeklyAria 不重寫 setAttribute
+  let ariaWrites = 0;
+  const origCvSetAttr = cv.setAttribute.bind(cv);
+  cv.setAttribute = (k, v) => { if (k === "aria-label") ariaWrites++; return origCvSetAttr(k, v); };
+  w.updateWeeklyAria();
+  w.updateWeeklyAria();
+  cv.setAttribute = origCvSetAttr;
+
+  // E3: 同尺寸重繪不重設 canvas width/height
+  const wDesc = Object.getOwnPropertyDescriptor(w.HTMLCanvasElement.prototype, "width");
+  const hDesc = Object.getOwnPropertyDescriptor(w.HTMLCanvasElement.prototype, "height");
+  let resizeWrites = 0;
+  Object.defineProperty(cv, "width", {
+    get() { return wDesc.get.call(this); },
+    set(v) { resizeWrites++; return wDesc.set.call(this, v); },
+    configurable: true,
+  });
+  Object.defineProperty(cv, "height", {
+    get() { return hDesc.get.call(this); },
+    set(v) { resizeWrites++; return hDesc.set.call(this, v); },
+    configurable: true,
+  });
+  w.drawWeeklyChart();
+  w.drawWeeklyChart();
+  delete cv.width;
+  delete cv.height;
+
+  // E4: 同 idx 不重建 #chartreadout.innerHTML
+  const roEl = el("chartreadout");
+  const roDesc = Object.getOwnPropertyDescriptor(w.Element.prototype, "innerHTML");
+  let readoutWrites = 0;
+  Object.defineProperty(roEl, "innerHTML", {
+    get() { return roDesc.get.call(this); },
+    set(v) { readoutWrites++; return roDesc.set.call(this, v); },
+    configurable: true,
+  });
+  w.renderWeeklyReadout(st.hoverIdx);
+  w.renderWeeklyReadout(st.hoverIdx);
+  delete roEl.innerHTML;
+
   out.edge = {
     beforeWheel, afterHoriz, afterDiag, afterVert,
     beforeDrag, afterJitter, afterLeaveWhileDrag, afterPanOutside, afterMouseUp,
@@ -766,6 +856,12 @@ if (scenario === "edge_interactions") {
     idxAfterTouchStart, roAfterTouchStart, afterTouchVert, nonCancelableThrew,
     afterZoomClamp, afterPinchClamp,
     afterReloadAllLinear, beforeReloadManual, afterReloadManual,
+    a11yPerf: {
+      liveAfterMouse, liveAfterTouch, liveAfterKey, keyDate,
+      ariaAfterTouchStart, dateAfterTouchStart,
+      dragHoverDate, dragAria, ariaAfterLeave,
+      ariaWrites, resizeWrites, rectCallsDuringDrag, pressedWrites, readoutWrites,
+    },
   };
 }
 
