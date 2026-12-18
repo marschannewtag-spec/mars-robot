@@ -248,13 +248,61 @@ def test_weekly_band_alpha_scales_monotonically_with_cash_and_skips_zero(
     assert hi_col in inter["drawnBands"], f"高水位色帶 {hi_col} 未出現在畫布:{inter['drawnBands']}"
 
 
-def test_canvas_respects_dpr_and_css_height_without_squashing(ok_run: dict) -> None:
-    """devicePixelRatio 縮放且繪圖高 == CSS 高(修掉原本 190px vs 200 壓扁)。"""
+def test_canvas_respects_dpr_and_css_height_without_squashing(html: str, ok_run: dict) -> None:
+    """C3: 桌機/手機 canvas 高度從真實 <style> 驗證;jsdom 只驗證 canvas 像素 == client × dpr。"""
+    import test_pwa_layout as layout
+
+    style = html[html.index("<style>"):html.index("</style>")]
+    style_clean = re.sub(r"/\*.*?\*/", "", style, flags=re.S)
+
+    # 1) 真實 CSS 高度:頂層(非 @media)桌機規則 320–360px,手機 @media(max-width:560px) 200–280px
+    mobile_block = layout._media_block(style_clean, "@media(max-width:560px)")
+    # 剝除所有 @media 區塊(數括號,不依賴正則),避免 @media(max-height:500px) 混進頂層桌機規則
+    top_parts, pos, n = [], 0, len(style_clean)
+    while pos < n:
+        m_at = re.search(r"@media\b", style_clean[pos:])
+        if not m_at:
+            top_parts.append(style_clean[pos:])
+            break
+        start = pos + m_at.start()
+        top_parts.append(style_clean[pos:start])
+        j = style_clean.index("{", start)
+        depth, k = 0, j
+        while k < n:
+            if style_clean[k] == "{":
+                depth += 1
+            elif style_clean[k] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            k += 1
+        pos = k + 1
+    desktop_css = "".join(top_parts)
+    desk_heights = [
+        int(m.group(1))
+        for sel, body in layout._css_rules(desktop_css)
+        if sel == "canvas"
+        for m in [re.search(r"(\d+)px", layout._prop(body, "height") or "")]
+        if m
+    ]
+    assert desk_heights, "找不到頂層 canvas 的 CSS height"
+    assert 320 <= desk_heights[-1] <= 360, f"桌機 canvas CSS height 應在 320–360px:{desk_heights}"
+
+    mob_heights = [
+        int(m.group(1))
+        for sel, body in layout._css_rules(mobile_block)
+        if sel == "canvas"
+        for m in [re.search(r"(\d+)px", layout._prop(body, "height") or "")]
+        if m
+    ]
+    assert mob_heights, "找不到 @media(max-width:560px) 下的 canvas height"
+    assert 200 <= mob_heights[-1] <= 280, f"手機 canvas CSS height 應在 200–280px:{mob_heights}"
+
+    # 2) jsdom 只驗 dpr 縮放關係(canvasWidth == clientWidth * dpr, canvasHeight == clientHeight * dpr)
     ch = ok_run["chart"]
     assert ch["dpr"] == 2
     assert ch["canvasWidth"] == ch["clientWidth"] * ch["dpr"]
     assert ch["canvasHeight"] == ch["clientHeight"] * ch["dpr"]
-    assert 320 <= ch["clientHeight"] <= 360, f"桌機圖高應在 320–360px:{ch['clientHeight']}"
     assert not ch["hasNaN"]
 
 
@@ -334,10 +382,13 @@ def test_parse_weekly_rejects_invalid_calendar_dates_and_months(scenario: str) -
 
 
 @pytest.mark.parametrize("scenario", [
-    "bad_null", "bad_empty_str", "bad_false", "bad_negative", "bad_over_one",
+    "bad_weekly_null", "bad_weekly_empty_str", "bad_weekly_false",
+    "bad_weekly_non_positive", "bad_weekly_negative",
+    "bad_monthly_null", "bad_monthly_empty_str", "bad_monthly_false",
+    "bad_monthly_negative", "bad_monthly_over_one",
 ])
 def test_parse_weekly_rejects_non_number_and_out_of_range_values(scenario: str) -> None:
-    """1-A: null / '' / false / 負數 / >1 一律拒絕並安全退回月圖,絕不靜默轉成 0%。"""
+    """C1/1-A: 一次只壞一邊(weekly 壞 × monthly 合法、monthly 壞 × weekly 合法)皆須拒絕並退回月圖。"""
     got = _run(scenario)
     assert not got["chart"]["weeklyActive"], f"[{scenario}] 不合法數值竟進了週線模式:{got['chart']}"
     assert got["chart"]["chartmode"] == "月頻檢視"
@@ -409,12 +460,18 @@ def test_wheel_drag_touch_and_zoom_crosshair_edge_behaviors(fixtures_weekly_json
     assert ap["pressedWrites"] == 0, f"E4: range 已為 null 後不該再重跑 syncWeeklyControls({ap['pressedWrites']} 次)"
     assert ap["readoutWrites"] == 0, f"E4: 同 idx 不該重建 #chartreadout.innerHTML({ap['readoutWrites']} 次)"
 
-    # 1-F: 單指垂直捲動鎖定後早退不改 hoverIdx 與讀數,且不 preventDefault;非 cancelable 水平事件不拋錯
+    # C2/1-F: 單指垂直捲動鎖定後早退;三處觸控路徑以 preventDefault spy 驗證非 cancelable 不得呼叫、cancelable 控制組必呼叫
     assert ed["afterTouchVert"]["locked"] == "v"
     assert ed["afterTouchVert"]["hoverIdx"] == ed["idxAfterTouchStart"]
     assert ed["afterTouchVert"]["readout"] == ed["roAfterTouchStart"]
     assert ed["afterTouchVert"]["defaultPrevented"] is False
-    assert ed["nonCancelableThrew"] is False
+    spy = ed["touchPreventSpy"]
+    assert spy["horizNonCancelCalled"] is False, "非 cancelable 水平 touchmove 不得呼叫 preventDefault"
+    assert spy["horizCancelCalled"] is True, "對照組:cancelable 水平 touchmove 必須呼叫 preventDefault"
+    assert spy["pinchStartNonCancelCalled"] is False, "非 cancelable 雙指 touchstart 不得呼叫 preventDefault"
+    assert spy["pinchStartCancelCalled"] is True, "對照組:cancelable 雙指 touchstart 必須呼叫 preventDefault"
+    assert spy["pinchMoveNonCancelCalled"] is False, "非 cancelable 雙指 touchmove 不得呼叫 preventDefault"
+    assert spy["pinchMoveCancelCalled"] is True, "對照組:cancelable 雙指 touchmove 必須呼叫 preventDefault"
 
     # 1-G: zoomWeekly 與雙指 pinch 使舊 hoverIdx 落出可視區後,須夾回可視區並同步更新讀數與 aria-label
     for tag, res in (("zoomWeekly", ed["afterZoomClamp"]), ("pinch", ed["afterPinchClamp"])):
@@ -467,7 +524,14 @@ def test_weekly_chart_layer_does_not_touch_core_readouts(
         "vixdesc", "mompill", "vixpill", "defnote", "lagnote", "opsnote",
         "srcnote", "tempstate", "err",
     ]
-    touched = [i for i in core_ids if f'$("{i}")' in block or f'getElementById("{i}")' in block]
+    touched = [
+        i for i in core_ids
+        if re.search(
+            r"""(?:\$|getElementById)\(\s*['"`]""" + re.escape(i) + r"""['"`]\s*\)"""
+            r"""|querySelector(?:All)?\(\s*['"`][^'"`]*#""" + re.escape(i) + r"""(?![\w-])""",
+            block,
+        )
+    ]
     assert not touched, f"週線互動圖程式碼碰到了核心讀數節點:{touched}"
 
     for fn in ("momCash", "vixCash", "compute(", "renderTemp", "render("):
@@ -607,21 +671,26 @@ def test_codex_section_4_1_lists_new_chart_ids() -> None:
 
 
 def test_readout_line_wraps_instead_of_hiding_the_cash_value() -> None:
-    """讀數列最後一段是「現金 %」—— 整行裡最重要的那個數字。
+    """C6: 讀數列最後一段是「現金 %」,改用 _css_rules 掃所有選到 .chartreadout/#chartreadout 的規則。
 
     第一版寫成 `white-space:nowrap; overflow-x:auto` 並把捲軸藏起來。`實測`(2026-12-19,
     375px):scrollWidth 320 > clientWidth 305,被藏起來的 15px 正好是現金水位。
     jsdom 沒有版面引擎量不到寬度,所以這條只能釘住造成隱藏的那兩個宣告;
     真正的寬度驗證在瀏覽器實看時做。
     """
+    import test_pwa_layout as layout
+
     html = INDEX.read_text(encoding="utf-8")
     style = html[html.index("<style>"):html.index("</style>")]
     style = re.sub(r"/\*.*?\*/", "", style, flags=re.S)  # 註解裡寫「為什麼不准 nowrap」不算違規
-    # 掃**每一個**選到 .chartreadout 本身的規則(含 @media 覆寫),不只第一個
-    rules = re.findall(r"\.chartreadout\s*\{[^}]*\}", style)
-    assert rules, "找不到 .chartreadout 的 CSS 規則"
+    target_re = re.compile(r"(?:\.chartreadout|#chartreadout)(?![\w-])")
+    matched = [(sel, body) for sel, body in layout._css_rules(style) if target_re.search(sel)]
+    assert matched, "找不到 .chartreadout / #chartreadout 的 CSS 規則"
     hide = re.compile(r"overflow(?:-x)?\s*:\s*(?:auto|hidden|scroll|clip)")
-    for rule in rules:
-        assert not re.search(r"white-space\s*:\s*nowrap", rule), \
-            f"讀數列不得 nowrap:窄螢幕會把最後的現金 % 擠到看不見的地方 —— {rule}"
-        assert not hide.search(rule), f"讀數列不得橫向捲動/裁切:藏起來的正好是現金 % —— {rule}"
+    for sel, body in matched:
+        assert not re.search(r"white-space\s*:\s*nowrap", body), (
+            f"讀數列不得 nowrap:窄螢幕會把最後的現金 % 擠到看不見的地方 —— {sel} {{{body}}}"
+        )
+        assert not hide.search(body), (
+            f"讀數列不得橫向捲動/裁切:藏起來的正好是現金 % —— {sel} {{{body}}}"
+        )

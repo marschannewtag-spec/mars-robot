@@ -104,35 +104,52 @@ function makeWeeklyResponse() {
           { generated_at: "2026-07-31T12:00:00+00:00", note: base.note },
         ),
       };
-    case "bad_null":
+    case "bad_weekly_null":
       return {
         kind: "json",
-        body: makePayload(
-          [["2026-08-05", 6974.12, null, 26.10]],
-          [["2026-08", null, 0.0, 0.0]],
-          { note: base.note },
-        ),
+        body: makePayload([["2026-07-31", 6800.0, null, 19.0], ...okRowW], [["2026-07", 0.3, 0.3, 0.0], ...okRowM], { note: base.note }),
       };
-    case "bad_empty_str":
+    case "bad_weekly_empty_str":
+      return {
+        kind: "json",
+        body: makePayload([["2026-07-31", "", 17.0, 19.0], ...okRowW], [["2026-07", 0.3, 0.3, 0.0], ...okRowM], { note: base.note }),
+      };
+    case "bad_weekly_false":
+      return {
+        kind: "json",
+        body: makePayload([["2026-07-31", 6800.0, false, 19.0], ...okRowW], [["2026-07", 0.3, 0.3, 0.0], ...okRowM], { note: base.note }),
+      };
+    case "bad_weekly_non_positive":
+      return {
+        kind: "json",
+        body: makePayload([["2026-07-31", 6800.0, 0, 19.0], ...okRowW], [["2026-07", 0.3, 0.3, 0.0], ...okRowM], { note: base.note }),
+      };
+    case "bad_weekly_negative":
+      return {
+        kind: "json",
+        body: makePayload([["2026-07-31", 6800.0, 17.0, -1.0], ...okRowW], [["2026-07", 0.3, 0.3, 0.0], ...okRowM], { note: base.note }),
+      };
+    case "bad_monthly_null":
+      return {
+        kind: "json",
+        body: makePayload(okRowW, [["2026-08", null, 0.0, 0.0]], { note: base.note }),
+      };
+    case "bad_monthly_empty_str":
       return {
         kind: "json",
         body: makePayload(okRowW, [["2026-08", "", 0.0, 0.0]], { note: base.note }),
       };
-    case "bad_false":
+    case "bad_monthly_false":
       return {
         kind: "json",
         body: makePayload(okRowW, [["2026-08", false, 0.0, 0.0]], { note: base.note }),
       };
-    case "bad_negative":
+    case "bad_monthly_negative":
       return {
         kind: "json",
-        body: makePayload(
-          [["2026-08-05", 6974.12, -1.0, 26.10]],
-          [["2026-08", 0.3, -0.1, 0.0]],
-          { note: base.note },
-        ),
+        body: makePayload(okRowW, [["2026-08", 0.3, -0.1, 0.0]], { note: base.note }),
       };
-    case "bad_over_one":
+    case "bad_monthly_over_one":
       return {
         kind: "json",
         body: makePayload(okRowW, [["2026-08", 0.6, 1.2, 0.24]], { note: base.note }),
@@ -372,10 +389,27 @@ function coreSnapshot() {
     asof: text("asof"),
     momdesc: text("momdesc"),
     vixdesc: text("vixdesc"),
+    mompill: text("mompill"),
+    vixpill: text("vixpill"),
+    allinClass: el("allin").className,
+    tmarkLeft: el("tmark").style.left,
+    tvalText: text("tval"),
+    tvalLeft: el("tval").style.left,
+    tfillWidth: el("tfill").style.width,
+    tfillBg: el("tfill").style.background,
+    tempstate: text("tempstate"),
     svix: text("svix"),
     sma: text("sma"),
     ddbig: text("ddbig"),
     mainstate: text("mainstate"),
+    defnoteClass: el("defnote").className,
+    defnoteText: text("defnote"),
+    lagnoteClass: el("lagnote").className,
+    lagnoteText: text("lagnote"),
+    opsnoteClass: el("opsnote").className,
+    opsnoteText: text("opsnote"),
+    srcnoteClass: el("srcnote").className,
+    srcnoteText: text("srcnote"),
     errDisplay: el("err").style.display,
     errText: text("err"),
   };
@@ -681,12 +715,57 @@ if (scenario === "edge_interactions") {
   };
   cv.dispatchEvent(makeTouchEv("touchend", []));
 
-  // 水平不可取消 touchmove 測試 (cancelable=false 不拋且不呼叫 preventDefault)
+  // C2: 水平單指、雙指 touchstart 與雙指 touchmove 的 preventDefault spy(非 cancelable 不得呼叫;cancelable 控制組必呼叫)
+  const makeSpiedTouch = (type, touches, cancelable) => {
+    const ev = makeTouchEv(type, touches, cancelable);
+    let called = false;
+    const orig = ev.preventDefault.bind(ev);
+    ev.preventDefault = () => { called = true; orig(); };
+    return { ev, wasCalled: () => called };
+  };
+
   cv.dispatchEvent(makeTouchEv("touchstart", [{ clientX: 300, clientY: 100 }]));
-  let nonCancelableThrew = false;
-  const evNonCancel = makeTouchEv("touchmove", [{ clientX: 250, clientY: 100 }], false);
-  try { cv.dispatchEvent(evNonCancel); } catch (e) { nonCancelableThrew = true; }
+  const hNonCancel = makeSpiedTouch("touchmove", [{ clientX: 250, clientY: 100 }], false);
+  cv.dispatchEvent(hNonCancel.ev);
   cv.dispatchEvent(makeTouchEv("touchend", []));
+
+  cv.dispatchEvent(makeTouchEv("touchstart", [{ clientX: 300, clientY: 100 }]));
+  const hCancel = makeSpiedTouch("touchmove", [{ clientX: 250, clientY: 100 }], true);
+  cv.dispatchEvent(hCancel.ev);
+  cv.dispatchEvent(makeTouchEv("touchend", []));
+
+  const pStartNonCancel = makeSpiedTouch("touchstart", [
+    { clientX: 600, clientY: 150 },
+    { clientX: 700, clientY: 150 },
+  ], false);
+  cv.dispatchEvent(pStartNonCancel.ev);
+  const pMoveNonCancel = makeSpiedTouch("touchmove", [
+    { clientX: 550, clientY: 150 },
+    { clientX: 750, clientY: 150 },
+  ], false);
+  cv.dispatchEvent(pMoveNonCancel.ev);
+  cv.dispatchEvent(makeTouchEv("touchend", []));
+
+  const pStartCancel = makeSpiedTouch("touchstart", [
+    { clientX: 600, clientY: 150 },
+    { clientX: 700, clientY: 150 },
+  ], true);
+  cv.dispatchEvent(pStartCancel.ev);
+  const pMoveCancel = makeSpiedTouch("touchmove", [
+    { clientX: 550, clientY: 150 },
+    { clientX: 750, clientY: 150 },
+  ], true);
+  cv.dispatchEvent(pMoveCancel.ev);
+  cv.dispatchEvent(makeTouchEv("touchend", []));
+
+  const touchPreventSpy = {
+    horizNonCancelCalled: hNonCancel.wasCalled(),
+    horizCancelCalled: hCancel.wasCalled(),
+    pinchStartNonCancelCalled: pStartNonCancel.wasCalled(),
+    pinchStartCancelCalled: pStartCancel.wasCalled(),
+    pinchMoveNonCancelCalled: pMoveNonCancel.wasCalled(),
+    pinchMoveCancelCalled: pMoveCancel.wasCalled(),
+  };
 
   // 1-G: 縮放 (zoomWeekly 與雙指 pinch) 把 hoverIdx 夾回可視區並重寫讀數與 aria-label
   w.setWeeklyRange("8y");
@@ -853,7 +932,7 @@ if (scenario === "edge_interactions") {
     beforeWheel, afterHoriz, afterDiag, afterVert,
     beforeDrag, afterJitter, afterLeaveWhileDrag, afterPanOutside, afterMouseUp,
     afterBlurDrag, afterBlurPinch,
-    idxAfterTouchStart, roAfterTouchStart, afterTouchVert, nonCancelableThrew,
+    idxAfterTouchStart, roAfterTouchStart, afterTouchVert, touchPreventSpy,
     afterZoomClamp, afterPinchClamp,
     afterReloadAllLinear, beforeReloadManual, afterReloadManual,
     a11yPerf: {
