@@ -19,6 +19,9 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -106,7 +109,100 @@ def test_an_untrustworthy_quote_is_rejected(over: dict, why: str) -> None:
         fq.parse_quote(_payload(**over))
 
 
-def test_a_rejected_quote_writes_no_file(tmp_path: Path, monkeypatch) -> None:
+def test_quote_url_points_to_cdn_api_host(tmp_path: Path, monkeypatch) -> None:
+    """2026-12-18 實測:舊 host cdn.cboe.com 回 307 轉向 cdn-api.cboe.com。
+
+    同時驗證常數本身與 main() 實際送進 urlopen 的網址,避免未來重構或抄舊文件
+    時又退回會被 307/403 的舊網址。
+    """
+    parsed = urllib.parse.urlparse(fq.QUOTE_URL)
+    assert parsed.scheme == "https"
+    assert parsed.hostname == "cdn-api.cboe.com"
+    assert parsed.path.endswith("/_VIX.json")
+
+    captured: list[urllib.request.Request] = []
+
+    class _FakeResp:
+        status = 200
+
+        def read(self) -> bytes:
+            return json.dumps(REAL).encode()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req: urllib.request.Request, timeout: float = 15.0):
+        captured.append(req)
+        return _FakeResp()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    assert fq.main(["--out", str(tmp_path)]) == 0
+    assert len(captured) == 1
+    assert urllib.parse.urlparse(captured[0].full_url).hostname == "cdn-api.cboe.com"
+
+
+def test_request_carries_cboe_referer_header(monkeypatch) -> None:
+    """2026-12-18 實測:cdn-api.cboe.com 不帶 Referer 一律回 403,帶官網 Referer 回 200。
+
+    直接攔截 urlopen 收到的 Request 物件,而不是只讀常數 —— 這樣才驗得到
+    `_get()` 真的把標頭放進送出的請求裡。
+    """
+    captured: list[urllib.request.Request] = []
+
+    class _FakeResp:
+        status = 200
+
+        def read(self) -> bytes:
+            return b"{}"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req: urllib.request.Request, timeout: float = 15.0):
+        captured.append(req)
+        return _FakeResp()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    assert fq._get(fq.QUOTE_URL) == b"{}"
+    assert len(captured) == 1
+    assert captured[0].get_header("Referer") == "https://www.cboe.com/"
+    assert captured[0].get_header("User-agent") == fq.USER_AGENT
+
+
+def test_http_error_fails_loudly_with_status_code_and_writes_no_file(
+        tmp_path: Path, monkeypatch, capsys) -> None:
+    """HTTPError 是結構性故障(例如缺 Referer 被 403),必須回非 0 並印狀態碼。
+
+    HTTPError 是 URLError 的子類;舊版一起吞掉 exit 0,導致 vix_today.json
+    自 2026-11-19 停更近一個月而 workflow 每次都綠燈。這類拒絕不該重試,
+    也不得寫檔。
+    """
+    calls = 0
+
+    def fake_urlopen(req, timeout=15.0):
+        nonlocal calls
+        calls += 1
+        raise urllib.error.HTTPError(
+            req.full_url, 403, "Forbidden", hdrs=None, fp=None)
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(fq, "RETRY_DELAY", 0)
+    rc = fq.main(["--out", str(tmp_path)])
+    out = capsys.readouterr().out
+    assert rc != 0
+    assert "403" in out
+    assert calls == 1, "伺服器明確拒絕(HTTPError)屬於結構性故障,不應無意義重試"
+    assert not (tmp_path / fq.QUOTE_FILE).exists()
+
+
+def test_a_rejected_quote_writes_no_file(
+        tmp_path: Path, monkeypatch, capsys) -> None:
     """拒絕時不得留下檔案,而且**不得紅燈**。
 
     收盤後與週末「沒有可發布的報價」是正常狀態,不是故障。
@@ -116,17 +212,64 @@ def test_a_rejected_quote_writes_no_file(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(fq, "_get", lambda *a, **k: json.dumps(
         _payload(close=0.0)).encode())
     assert fq.main(["--out", str(tmp_path)]) == 0
+    assert "::warning::" not in capsys.readouterr().out
     assert not (tmp_path / fq.QUOTE_FILE).exists()
 
 
-def test_a_network_failure_writes_no_file_and_does_not_fail(
+def test_url_error_retries_once_then_warns_and_exits_zero(
+        tmp_path: Path, monkeypatch, capsys) -> None:
+    """非 HTTP 的 URLError 屬於暫時性網路錯誤:重試 1 次,仍失敗則 ::warning:: 且 exit 0。"""
+    calls = 0
+
+    def fake_urlopen(req, timeout=15.0):
+        nonlocal calls
+        calls += 1
+        raise urllib.error.URLError("假裝 DNS 暫時失敗")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(fq, "RETRY_DELAY", 0)
+    rc = fq.main(["--out", str(tmp_path)])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert calls == 2, "暫時性網路錯誤應重試 1 次(共嘗試 2 次)"
+    assert "::warning::" in out
+    assert not (tmp_path / fq.QUOTE_FILE).exists()
+
+
+def test_url_error_publishes_when_retry_succeeds(
         tmp_path: Path, monkeypatch) -> None:
-    """抓不到也一樣 —— 它是補充讀數,拿不到就回到日檔。"""
+    """對照組:第 1 次 URLError、第 2 次重試成功時應正常發布。"""
+    calls = 0
+
+    def flaky(*a, **k):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise urllib.error.URLError("第一次暫時失敗")
+        return json.dumps(REAL).encode()
+
+    monkeypatch.setattr(fq, "_get", flaky)
+    monkeypatch.setattr(fq, "RETRY_DELAY", 0)
+    assert fq.main(["--out", str(tmp_path)]) == 0
+    assert calls == 2
+    assert (tmp_path / fq.QUOTE_FILE).exists()
+
+
+def test_a_network_failure_writes_no_file_and_does_not_fail(
+        tmp_path: Path, monkeypatch, capsys) -> None:
+    """逾時同樣屬暫時性網路錯誤:重試 1 次,仍失敗則 ::warning::、exit 0 且不寫檔。"""
+    calls = 0
+
     def boom(*a, **k):
+        nonlocal calls
+        calls += 1
         raise TimeoutError("假裝逾時")
 
     monkeypatch.setattr(fq, "_get", boom)
+    monkeypatch.setattr(fq, "RETRY_DELAY", 0)
     assert fq.main(["--out", str(tmp_path)]) == 0
+    assert calls == 2
+    assert "::warning::" in capsys.readouterr().out
     assert not (tmp_path / fq.QUOTE_FILE).exists()
 
 

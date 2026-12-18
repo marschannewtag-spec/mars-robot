@@ -69,6 +69,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -86,8 +87,11 @@ OPS_ROOT = Path(__file__).resolve().parents[1]
 PWA_DIR = OPS_ROOT / "data" / "pwa"
 QUOTE_FILE = "vix_today.json"
 
-QUOTE_URL = "https://cdn.cboe.com/api/global/delayed_quotes/quotes/_VIX.json"
+QUOTE_URL = "https://cdn-api.cboe.com/api/global/delayed_quotes/quotes/_VIX.json"
 USER_AGENT = "cash-gauge-ops/1.0 (+https://github.com/marschannewtag-spec/mars-robot)"
+# 實測(2026-12-18):新 host cdn-api.cboe.com 不帶 Referer 一律回 403,帶官網 Referer 回 200。
+REFERER = "https://www.cboe.com/"
+RETRY_DELAY = 2.0  # 非 HTTP 網路錯誤/逾時重試前的等待秒數
 
 # `timestamp`(UTC)與 `last_trade_time`(美東)之間的合理差值。
 # EDT 是 4 小時、EST 是 5 小時,延遲報價再加約 15 分鐘。
@@ -109,11 +113,28 @@ class QuoteRejected(RuntimeError):
 
 
 def _get(url: str, timeout: float = 15.0) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    req = urllib.request.Request(
+        url, headers={"User-Agent": USER_AGENT, "Referer": REFERER})
     with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310
         if r.status != 200:
             raise QuoteRejected(f"HTTP {r.status}")
         return r.read()
+
+
+def _fetch_raw(url: str) -> bytes:
+    """抓報價原始位元組;非 HTTP 的網路錯誤或逾時重試 1 次。"""
+    for attempt in range(2):
+        try:
+            return _get(url)
+        except urllib.error.HTTPError:
+            # HTTPError 是 URLError 的子類,必須先攔住往外拋,不可進入重試分支。
+            raise
+        except (urllib.error.URLError, TimeoutError):
+            if attempt == 0:
+                if RETRY_DELAY > 0:
+                    time.sleep(RETRY_DELAY)
+                continue
+            raise
 
 
 def _num(d: dict, key: str) -> float:
@@ -176,12 +197,30 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", default=str(PWA_DIR), help="輸出目錄")
     args = ap.parse_args(argv)
 
+    # 故障分流 —— 為什麼不能把所有例外都一起吞掉 exit 0:
+    # 1. HTTPError(403/404/307/5xx 等):伺服器明確拒絕,屬於結構性故障。
+    #    2026-11-19 ~ 2026-12-18 舊端點 307 轉新 host 後缺 Referer 一律 403,
+    #    原本因 HTTPError 是 URLError 子類而被吞成 exit 0,vix_today.json 停更
+    #    近一個月卻全程綠燈。改回非 0 並印出狀態碼,讓 workflow 變紅。
+    #    (推論:CBOE 延遲報價端點 24 小時可達、週末也回 200,非交易時段是靠
+    #    parse_quote 驗最後成交時間差擋掉,所以 HTTPError 不會每個週末誤報。)
+    # 2. 非 HTTP 的 URLError / TimeoutError:連線中斷或逾時屬於暫時性網路故障,
+    #    重試 1 次後仍失敗才印 ::warning:: 並 exit 0,避免偶發抖動製造雜訊。
+    # 3. QuoteRejected / JSONDecodeError:離開交易時段、欄位不自洽等正常情境,
+    #    維持不發布、不寫檔、exit 0 —— 讓它紅等於每個收盤後都紅一次。
     try:
-        payload = json.loads(_get(QUOTE_URL))
+        raw = _fetch_raw(QUOTE_URL)
+    except urllib.error.HTTPError as e:
+        print(f"抓取失敗:HTTP {e.code} {e.reason} ({QUOTE_URL})")
+        return 1
+    except (urllib.error.URLError, TimeoutError) as e:
+        print(f"::warning::盤中 VIX 報價網路失敗(重試 1 次後仍失敗):{e}")
+        return 0
+
+    try:
+        payload = json.loads(raw)
         row = parse_quote(payload)
-    except (QuoteRejected, urllib.error.URLError, json.JSONDecodeError, TimeoutError) as e:
-        # 不是失敗,是「這一輪沒有可發布的東西」。退出碼 0 ——
-        # 讓它紅燈等於每個週末、每個收盤後都紅一次,而那種警報兩週內就會被無視。
+    except (QuoteRejected, json.JSONDecodeError) as e:
         print(f"不發布:{e}")
         return 0
 
