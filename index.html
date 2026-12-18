@@ -1431,7 +1431,7 @@ function refreshKeyStatus(){
   if($("apikey")) $("apikey").value=k;
   if($("keystatus")){
     $("keystatus").textContent = k? "✓ 已設定 — 趨勢腿使用即時 SPY" : "未設定 — 使用本專案資料鏡像(每日,需要盤中即時再填)";
-    $("keystatus").style.color = "var(--teal)";
+    $("keystatus").style.color = k? "var(--teal)" : "var(--faint)";
   }
 }
 if($("savekey")) $("savekey").onclick=()=>{
