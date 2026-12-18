@@ -1,21 +1,21 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-18T17:53:17+00:00",
+  "generated_at": "2026-12-18T22:46:26+00:00",
   "dominance": {
     "leader": "美國",
     "scores": {
-      "美國": 0.8287,
-      "歐洲": 0.1572,
-      "日本": 0.0347,
-      "香港": 0.0311,
+      "美國": 0.829,
+      "歐洲": 0.1573,
+      "日本": 0.0349,
+      "香港": 0.031,
       "中國": 0.0271,
-      "台灣": 0.0291
+      "台灣": 0.0292
     },
     "matrix": {
       "美國": {
-        "歐洲": 0.0044,
-        "日本": 0.01,
-        "香港": 0.0148,
+        "歐洲": 0.0045,
+        "日本": 0.0101,
+        "香港": 0.0147,
         "中國": 0.0018,
         "台灣": 0.0008
       },
@@ -48,7 +48,7 @@
         "台灣": 0.0035
       },
       "台灣": {
-        "美國": 0.2894,
+        "美國": 0.2897,
         "歐洲": 0.0524,
         "日本": 0.0,
         "香港": 0.0112,
@@ -68,7 +68,7 @@
         "key": "greed",
         "label": "情緒極端貪婪",
         "triggered": false,
-        "detail": "綜合 41",
+        "detail": "綜合 40",
         "rule": "綜合分數 ≥ 75",
         "source": "CNN Fear & Greed",
         "ok": true,
@@ -78,7 +78,7 @@
         "key": "breadth",
         "label": "廣度背離",
         "triggered": false,
-        "detail": "綜合 41 · 廣度 42",
+        "detail": "綜合 40 · 廣度 42",
         "rule": "綜合 ≥ 60 且 廣度 ≤ 35",
         "source": "CNN · stock_price_breadth",
         "ok": true,
@@ -88,7 +88,7 @@
         "key": "strength",
         "label": "強度背離",
         "triggered": false,
-        "detail": "綜合 41 · 強度 42",
+        "detail": "綜合 40 · 強度 42",
         "rule": "綜合 ≥ 60 且 強度 ≤ 35",
         "source": "CNN · stock_price_strength",
         "ok": true,
@@ -128,7 +128,7 @@
   },
   "cnn": {
     "fear_and_greed": {
-      "score": 40.7142857142857,
+      "score": 40.4285714285714,
       "rating": "fear"
     },
     "market_momentum_sp500": {
@@ -136,15 +136,15 @@
       "rating": "extreme fear"
     },
     "stock_price_strength": {
-      "score": 42,
+      "score": 41.8,
       "rating": "fear"
     },
     "stock_price_breadth": {
-      "score": 42.2,
+      "score": 41.8,
       "rating": "fear"
     },
     "put_call_options": {
-      "score": 30,
+      "score": 28.4,
       "rating": "fear"
     },
     "market_volatility_vix": {
@@ -152,7 +152,7 @@
       "rating": "neutral"
     },
     "junk_bond_demand": {
-      "score": 13.2,
+      "score": 13.4,
       "rating": "extreme fear",
       "data": [
         {
@@ -216,7 +216,7 @@
           "y": 1.27415459969626
         },
         {
-          "y": 1.28120184659335
+          "y": 1.28014894496572
         }
       ]
     },
@@ -224,7 +224,7 @@
       "score": 93.6,
       "rating": "extreme greed"
     },
-    "as_of": "2026-12-18T17:47:11+00:00"
+    "as_of": "2026-12-18T22:26:40+00:00"
   },
   "ndc": {
     "month": "2026-10",
@@ -245,7 +245,7 @@
       "ok": true,
       "n_counted": 6,
       "detail": {
-        "美國": "501 天",
+        "美國": "500 天",
         "歐洲": "499 天",
         "日本": "484 天",
         "香港": "491 天",
