@@ -67,6 +67,7 @@ PWA 只在這個報價的日期**嚴格晚於**日檔最後一天時才接上去
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import sys
 import time
@@ -92,6 +93,12 @@ USER_AGENT = "cash-gauge-ops/1.0 (+https://github.com/marschannewtag-spec/mars-r
 # 實測(2026-12-18):新 host cdn-api.cboe.com 不帶 Referer 一律回 403,帶官網 Referer 回 200。
 REFERER = "https://www.cboe.com/"
 RETRY_DELAY = 2.0  # 非 HTTP 網路錯誤/逾時重試前的等待秒數
+_TRANSIENT_ERRORS = (
+    urllib.error.URLError,
+    TimeoutError,
+    http.client.HTTPException,
+    ConnectionResetError,
+)
 
 # `timestamp`(UTC)與 `last_trade_time`(美東)之間的合理差值。
 # EDT 是 4 小時、EST 是 5 小時,延遲報價再加約 15 分鐘。
@@ -129,7 +136,7 @@ def _fetch_raw(url: str) -> bytes:
         except urllib.error.HTTPError:
             # HTTPError 是 URLError 的子類,必須先攔住往外拋,不可進入重試分支。
             raise
-        except (urllib.error.URLError, TimeoutError):
+        except _TRANSIENT_ERRORS:
             if attempt == 0:
                 if RETRY_DELAY > 0:
                     time.sleep(RETRY_DELAY)
@@ -213,7 +220,7 @@ def main(argv: list[str] | None = None) -> int:
     except urllib.error.HTTPError as e:
         print(f"抓取失敗:HTTP {e.code} {e.reason} ({QUOTE_URL})")
         return 1
-    except (urllib.error.URLError, TimeoutError) as e:
+    except _TRANSIENT_ERRORS as e:
         print(f"::warning::盤中 VIX 報價網路失敗(重試 1 次後仍失敗):{e}")
         return 0
 

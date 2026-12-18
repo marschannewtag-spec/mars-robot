@@ -70,6 +70,23 @@ def test_pine_constants_match_engine() -> None:
     assert (int(k["Z_LEN"]), int(k["SPIKE_LEN"])) == (36, 6)
 
 
+def test_pine_full_cash_color_matches_pwa_rose() -> None:
+    """4-E: Pine 100% 現金水位色碼必須與 index.html 的 --rose 同步。"""
+    import re
+
+    pine_src = pine_sim._read_pine()
+    m_pine = re.search(r"c\s*>=\s*1\.00\s*\?\s*(#[0-9a-fA-F]{6})", pine_src)
+    assert m_pine, "在 CashWeightGauge.pine 找不到 c >= 1.00 的色碼"
+
+    html = (OPS_ROOT.parent / "index.html").read_text(encoding="utf-8")
+    m_rose = re.search(r"--rose\s*:\s*(#[0-9a-fA-F]{6})", html)
+    assert m_rose, "在 index.html 找不到 --rose 色碼"
+
+    assert m_pine.group(1).upper() == m_rose.group(1).upper(), (
+        f"Pine 100% 色碼 {m_pine.group(1)} 與 PWA --rose {m_rose.group(1)} 不同步"
+    )
+
+
 def test_pine_ladders_match_engine() -> None:
     """階梯門檻逐點比對 —— 直接拿 .pine 解析出的階梯去跑 engine 的邊界案例。"""
     src = pine_sim._read_pine()

@@ -140,19 +140,19 @@ GitHub 帳號**時才要重設。
 
 ---
 
-## 6. 目前的狀態(2026-11-09)
+## 6. 目前的狀態(以指令為準,不寫死 PR 與版本號)
 
-- `main` 最新:PR #29 合併(sw.js install 失敗不再被吞掉)
-- PWA 快取版本:`cwgauge-v33`
-- 五支 workflow 全部跑在 `ubuntu-26.04`,`actions/*` 都在 Node 24 那一代
-- 分支只剩 `main` 與 `ops-data`
+- `main` 最新進度:`git log --oneline -5`
+- PWA 快取版本:看 `sw.js` 開頭 `const CACHE = "cwgauge-vN"`
+- 執行環境:五支 workflow 全部釘在固定 Ubuntu 版本與 Node 24 代 `actions/*`(見 `.github/workflows/*.yml`)
+- 遠端分支:`git branch -r`(平常應只有 `origin/main` 與 `origin/ops-data`)
 
-### 交接時記下的已知問題:已修(PR #29)
+### 歷史紀錄(2026-11-09,PR #29):`sw.js` install 不再吞錯
 
 `sw.js` 的 `install` 原本把 `cache.addAll()` 的失敗 `catch(() => {})` 吞掉,
 於是部署那幾秒第一次載入的使用者會帶著空的快取被啟用,下次版本號 +1 之前
-離線都打不開。現在 install 會 reject,瀏覽器丟掉那個新 worker、下次開頁面重試;
-`CACHE` 升到 v33 讓已中招的使用者重裝一次。經過與測試見
+離線都打不開。2026-11-09(PR #29)起改為讓 install reject,瀏覽器丟掉該新 worker、
+下次開頁面重試;當時將 `CACHE` 升至 v33 讓已中招的使用者重裝一次。經過與測試見
 `ops/POSTMORTEMS.md` 的 2026-11-09 那條。
 
 ### 新機器實際接手時踩到的(2026-11-09,Windows 11)

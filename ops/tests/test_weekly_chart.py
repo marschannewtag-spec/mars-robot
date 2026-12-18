@@ -14,14 +14,17 @@ from __future__ import annotations
 import json
 import math
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
 import pytest
+import yaml
 
 import engine
+import health_check as hc
 import publish_pwa
+from conftest import INDEX, OPS_ROOT
 
 
 def _strict_loads(text: str) -> dict:
@@ -432,3 +435,171 @@ def test_main_exit_code_reflects_three_independent_artifacts(
 
     monkeypatch.setattr(publish_pwa.fetch_data, "load", all_dead)
     assert publish_pwa.main() == 1
+
+
+# --------------------------------------------------------------------------
+# 7. 4-C: 週資料截到 min(S&P 最後日, VIX 最後日) 且擋掉 VIX CLOSE <= 0
+# --------------------------------------------------------------------------
+
+def test_weekly_truncates_to_min_end_date_when_sp_is_ahead_of_vix() -> None:
+    """S&P 比 VIX 多一天(例如 Yahoo 已有盤中/當日、VIX 停在前一日)時,最後一列日期必須對齊 VIX 最後日。"""
+    sp = pd.DataFrame({
+        "date": ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"],
+        "close": [7200.0, 7210.0, 7220.0, 7250.5, 7285.87],
+    })
+    vix = pd.DataFrame({
+        "DATE": ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17"],
+        "CLOSE": [18.5, 19.0, 21.0, 20.38],
+        "HIGH": [19.2, 20.1, 25.57, 22.0],
+    })
+    rows = publish_pwa.weekly_chart_payload(sp, vix)["weekly"]["rows"]
+    assert rows == [["2026-12-17", 7250.5, 20.38, 25.57]], (
+        f"S&P 多出 12-18 時,週列必須截到 VIX 最後日 2026-12-17 且 S&P 取 12-17 收盤:{rows}"
+    )
+
+    # 對稱情境:VIX 比 S&P 多一天 → 截到 S&P 最後日
+    sp2 = sp.iloc[:-2].copy()  # 2026-12-14..2026-12-16
+    rows2 = publish_pwa.weekly_chart_payload(sp2, vix)["weekly"]["rows"]
+    assert rows2 == [["2026-12-16", 7220.0, 21.0, 25.57]]
+
+
+def test_weekly_drops_non_positive_vix_close_and_clamps_high_to_close() -> None:
+    """VIX CLOSE <= 0 必須被擋掉;HIGH 缺漏或 < CLOSE 時不得出現 vix_high < vix_close。"""
+    sp = pd.DataFrame({
+        "date": ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17"],
+        "close": [7200.0, 7210.0, 7220.0, 7250.0],
+    })
+    vix = pd.DataFrame({
+        "DATE": ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17"],
+        "CLOSE": [18.0, 0.0, -3.5, 20.5],
+        "HIGH": [17.0, 22.0, 25.0, 19.0],  # 12-14 與 12-17 的 HIGH < CLOSE;12-15/16 應被整列剔除
+    })
+    rows = publish_pwa.weekly_chart_payload(sp, vix)["weekly"]["rows"]
+    assert rows == [["2026-12-17", 7250.0, 20.5, 20.5]], (
+        f"非正 CLOSE 未剔除或 HIGH < CLOSE 未夾回 CLOSE:{rows}"
+    )
+
+
+# --------------------------------------------------------------------------
+# 8. 4-A: 線上健檢 check_published_weekly(獨立、不併入 mirror_is_serving)
+# --------------------------------------------------------------------------
+
+class _WeeklyResp:
+    def __init__(self, status: int, body: str):
+        self.status_code = status
+        self.text = body
+
+
+def _weekly_cfg() -> dict:
+    return yaml.safe_load((OPS_ROOT / "config.yml").read_text(encoding="utf-8"))
+
+
+def _healthy_weekly_payload(
+    days_old: int = 0,
+    *,
+    n_weekly: int | None = None,
+    n_monthly: int | None = None,
+    wk_cols: list[str] | None = None,
+    mo_cols: list[str] | None = None,
+    last_date_override: str | None = None,
+) -> dict:
+    wcfg = _weekly_cfg()["pwa"]["weekly"]
+    nw = wcfg["min_weekly_rows"] if n_weekly is None else n_weekly
+    nm = wcfg["min_monthly_rows"] if n_monthly is None else n_monthly
+    last_day = (hc.today_utc() - timedelta(days=days_old)).isoformat()
+    last_str = last_date_override if last_date_override is not None else last_day
+    w_rows = [["2000-01-07", 1400.0, 21.0, 23.0]] * max(0, nw - 1)
+    if nw > 0:
+        w_rows.append([last_str, 6500.0, 18.0, 20.0])
+    m_rows = [["2000-01", 0.0, 0.0, 0.0]] * nm
+    return {
+        "generated_at": f"{last_day}T03:00:00+00:00",
+        "note": publish_pwa.WEEKLY_NOTE,
+        "weekly": {
+            "columns": ["date", "sp_close", "vix_close", "vix_high"] if wk_cols is None else wk_cols,
+            "rows": w_rows,
+        },
+        "monthly": {
+            "columns": ["ym", "cash", "mom_cash", "vix_cash"] if mo_cols is None else mo_cols,
+            "rows": m_rows,
+        },
+    }
+
+
+def _run_weekly_hc(monkeypatch, cfg: dict, resp: _WeeklyResp) -> hc.Result:
+    monkeypatch.setattr(hc, "_LIVE_BACKOFF", 0)
+    monkeypatch.setattr(hc.requests, "get", lambda url, **kw: resp)
+    out = hc.check_published_weekly(cfg)
+    assert len(out) == 1
+    return out[0]
+
+
+def test_weekly_health_check_ok_control(monkeypatch) -> None:
+    """控制組:結構完整且新鮮的 weekly_chart.json 必須回 OK。"""
+    cfg = _weekly_cfg()
+    r = _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(0))))
+    assert r.status == hc.OK, r.detail
+    assert str(hc.today_utc()) in r.detail
+
+
+def test_weekly_health_check_age_boundary_and_stale(monkeypatch) -> None:
+    """age == max_age_days 算正常,age == max_age_days + 1 必須 FAIL。"""
+    cfg = _weekly_cfg()
+    limit = cfg["pwa"]["weekly"]["max_age_days"]
+    ok_res = _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(limit))))
+    assert ok_res.status == hc.OK, ok_res.detail
+    fail_res = _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(limit + 1))))
+    assert fail_res.failed and f"{limit + 1} 天" in fail_res.detail
+
+
+@pytest.mark.parametrize("token", ["NaN", "Infinity", "-Infinity"])
+def test_weekly_health_check_rejects_non_strict_json(monkeypatch, token: str) -> None:
+    """用瀏覽器 JSON.parse 判準:NaN / Infinity 必須 FAIL(對照組為合法 JSON 回 OK)。"""
+    cfg = _weekly_cfg()
+    good = json.dumps(_healthy_weekly_payload(0))
+    assert _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(200, good)).status == hc.OK
+    bad = good.replace("6500.0", token, 1)
+    assert token in bad
+    r = _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(200, bad))
+    assert r.failed and (token in r.detail or "JSON" in r.detail)
+
+
+def test_weekly_health_check_fails_on_http_error_bad_schema_truncation_and_network(monkeypatch) -> None:
+    """HTTP 非 200、缺欄、列數截斷、壞日期、網路錯誤皆須 FAIL,配好資料對照組為 OK。"""
+    cfg = _weekly_cfg()
+    assert _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(0)))).status == hc.OK
+
+    assert _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(404, "Not Found")).failed
+    assert _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(200, "{broken")).failed
+    assert _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(wk_cols=["date", "bad"])))).failed
+    assert _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(mo_cols=["ym", "bad"])))).failed
+    assert _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(n_weekly=10)))).failed
+    assert _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(n_monthly=10)))).failed
+    assert _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(last_date_override="not-a-date")))).failed
+
+    monkeypatch.setattr(hc, "_LIVE_BACKOFF", 0)
+    monkeypatch.setattr(hc.requests, "get", lambda *a, **kw: (_ for _ in ()).throw(ConnectionError("offline")))
+    net = hc.check_published_weekly(cfg)
+    assert len(net) == 1 and net[0].failed and "讀取失敗" in net[0].detail
+
+
+def test_weekly_health_check_is_independent_of_mirror_is_serving_and_wired_in_run_all(monkeypatch) -> None:
+    """weekly 失敗不得影響 mirror_is_serving()(不得讓代理鏈變紅),且 run_all 必須呼叫它。"""
+    cfg = _weekly_cfg()
+    broken = _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(500, "boom"))
+    assert broken.failed
+    assert hc.mirror_is_serving([broken]), "週線圖失敗竟讓 mirror_is_serving() 回 False"
+    assert not broken.name.startswith("PWA 資料鏡像"), f"名稱撞進鏡像族:{broken.name!r}"
+
+    src = (OPS_ROOT / "src" / "health_check.py").read_text(encoding="utf-8")
+    body = src.split("def run_all()", 1)[1].split("\ndef ", 1)[0]
+    assert "check_published_weekly(cfg)" in body, "check_published_weekly() 沒有被 run_all() 呼叫"
+
+
+def test_config_weekly_url_matches_index_html() -> None:
+    """config.yml pwa.weekly.url 必須等於 index.html 的 OPS_WEEKLY。"""
+    cfg = _weekly_cfg()
+    html = INDEX.read_text(encoding="utf-8")
+    m = re.search(r'const OPS_WEEKLY\s*=\s*"([^"]+)"', html)
+    assert m, "index.html 找不到 OPS_WEEKLY"
+    assert cfg["pwa"]["weekly"]["url"] == m.group(1)

@@ -85,8 +85,8 @@ PWA 退回 Shiller 時會顯示警示列說明定義不同,**不得無聲切換*
 | 來源 | 用途 | 狀態 |
 |---|---|---|
 | Yahoo `^GSPC` 日K | 價格(月收盤) | 免金鑰。**必須用 `period1=0`** 才拿得到全段(1970 起 14k+ 筆);`range=max` 會被自動降頻成 168 根月K |
-| GitHub `finance-vix` | VIX 日頻 | 免金鑰,1990 起,穩定。**收盤後才更新** —— 當日盤中讀不到,見下方「盤中 VIX 報價層」 |
-| CBOE `_VIX.json` 延遲報價 | VIX 當日 HIGH/CLOSE(盤中) | 免金鑰,延遲 15 分鐘。**瀏覽器直接拿不到**(不送 CORS 標頭),由 `.github/workflows/intraday-vix.yml` 在伺服器端抓、發布成 `ops-data` 上的 `vix_today.json`。只補「當日那一列」,不寫進 `vix_daily.csv` |
+| CBOE 官方 `VIX_History.csv` | VIX 日頻 | 免金鑰,1990 起,穩定(2026-10-19 從 GitHub `finance-vix` 換回直抓上游,見 `ops/src/fetch_data.py`)。**收盤後才更新** —— 當日盤中讀不到,見下方「盤中 VIX 報價層」 |
+| CBOE `_VIX.json` 延遲報價 | VIX 當日 HIGH/CLOSE(盤中) | 免金鑰,延遲 15 分鐘,端點 `cdn-api.cboe.com`(須帶 `Referer: https://www.cboe.com/`)。**瀏覽器直接拿不到**(不送 CORS 標頭),由 `.github/workflows/intraday-vix.yml` 在伺服器端抓、發布成 `ops-data` 上的 `vix_today.json`。只補「當日那一列」,不寫進 `vix_daily.csv` |
 | GitHub `s-and-p-500` | Shiller 股息 | 免金鑰。⚠ `Dividend` 與 `Long Interest Rate` 欄**自 2023-07 起全為 0**(未發布) |
 | ~~FRED HY-OAS / T10Y3M~~ | **2026-08-12 已移除** | 存在很久但從來沒接上出海口:`refresh()` 預設排除需金鑰來源、沒有 `load("hy_oas")`、`annual_review.py` 也沒有對應章節 —— 設了金鑰不改變任何輸出。一段「文件宣稱有、實際沒接」的程式比沒有更糟,它讓人以為信用面已被涵蓋。信用面現由 CNN `junk_bond_demand` 涵蓋(每日、免金鑰)。要加回來的話技術限制仍成立:`fredgraph.csv` 忽略 `cosd` 只回近三年,全段歷史需要免費 key |
 
@@ -110,13 +110,18 @@ codetabs、thingproxy、stooq)沒有一個瀏覽器拿得到。`r.jina.ai` 拿�
 
 **三個檔案。**
 
-- `src/fetch_vix_quote.py` —— 只用標準庫(它那支 workflow 不跑 `pip install`)。
-  拒絕一份報價是**正常狀況不是故障**:離開交易時段、符號不對、`low<=close<=high`
-  不成立、值域跑掉,都是「不發布、不寫檔、回傳 0」。交易日取**美東最後成交時間**
-  而不是伺服器的 UTC 日期 —— 兩者在美東下午之後會分岔。
+- `src/fetch_vix_quote.py` —— 只用標準庫(它那支 workflow 不跑 `pip install`),端點為
+  `cdn-api.cboe.com` 且須帶 `Referer: https://www.cboe.com/`。失敗分流為三類:
+  1. **伺服器 HTTP 拒絕(`HTTPError`,如 403/404/5xx)**:屬於結構性故障,直接回傳 `1`
+     讓 workflow 變紅(2026-12-18 補,避免舊端點 403 停更近一個月卻全程綠燈)。
+  2. **暫時性網路抖動(`URLError`/`TimeoutError`/`http.client.HTTPException`/`ConnectionResetError`)**:
+     重試 1 次,仍失敗則印 `::warning::` 並回傳 `0`,不因偶發斷線製造假紅燈。
+  3. **報價拒收(`QuoteRejected`/`JSONDecodeError`)**:離開交易時段、符號不對、
+     `low<=close<=high` 不成立、值域跑掉屬正常狀況,不發布、不寫檔、回傳 `0`。
+  交易日取**美東最後成交時間**而不是伺服器的 UTC 日期 —— 兩者在美東下午之後會分岔。
 - `.github/workflows/intraday-vix.yml` —— 工作日每兩小時一次。它刻意**不**做
   五件事:不碰 `vix_daily.csv`、不開 Issue、沒東西可發布時不 commit、不跑
-  `pip install`、不推 `main`。
+  `pip install`、不推 `main`(HTTP 錯誤仍會讓該次 workflow 變紅,網路抖動只警告)。
 - `index.html` 的 `withLiveVixRow()` —— 純函式,把那一列接在 CSV 尾端。
 
 **失敗模式是刻意選的:這一層壞掉 = 回到今天的行為。** 檔案 404、內容是垃圾、
@@ -295,7 +300,13 @@ mom_cash」,字串比對會把那段說明本身判成違規,逼人刪掉最該�
 ### PWA 那一段的不變量
 
 - **失敗即靜默**:抓不到就整塊 `display:none`。與心跳指示器同一條紀律,
-  已用 `test_regime_fetch_failure_is_silent` 釘住 catch 必須是空的。
+  已用 jsdom 行為測試 `test_regime_fetch_failure_is_silent`(離線 / 非 200 / 壞 JSON →
+  隱藏且無未捕捉例外)與 `test_regime_render_exception_logs_to_console_instead_of_hiding_bugs`
+  (渲染本身拋例外仍會記到 `console.error`,不被外層空 catch 吞掉)釘住。
+- **週線互動圖只讀脈絡**:`ops/data/pwa/weekly_chart.json` 由 `publish_pwa.py` 產生
+  (週資料截到 `min(S&P 最後日, VIX 最後日)` 保證兩邊已收盤同日),PWA 端唯讀繪圖、
+  不得修改上方現金水位,由 `health_check.py::check_published_weekly` 獨立監控
+  (不計入 `mirror_is_serving`,不改變代理鏈嚴重度)。
 - **外部字串一律 `esc()`**:`signals.json` 帶有外部來源的值(國發會燈號、
   錯誤訊息),直接進 `innerHTML` 等於把被入侵的資料源變成 XSS 入口。
   對應四道防線的第 4 條。

@@ -543,6 +543,8 @@ def test_check_order_is_load_bearing(sandbox: Path, cfg: dict, monkeypatch) -> N
     monkeypatch.setattr(hc, "check_pwa_deploy", lambda cfg: [])
     monkeypatch.setattr(hc, "check_worker", lambda cfg: [])
     monkeypatch.setattr(hc, "check_published_mirror", lambda cfg: [])
+    monkeypatch.setattr(hc, "check_published_signals", lambda cfg: [])
+    monkeypatch.setattr(hc, "check_published_weekly", lambda cfg: [])
 
     assert not list(sandbox.iterdir()), "前置條件:raw 目錄必須是空的(模擬乾淨 runner)"
     results = hc.run_all()

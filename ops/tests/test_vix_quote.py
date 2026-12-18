@@ -16,6 +16,7 @@ VIX 腿是領先腿,而它唯一的來源只收錄已收盤的交易日,所以�
 
 from __future__ import annotations
 
+import http.client
 import json
 import subprocess
 import sys
@@ -271,6 +272,77 @@ def test_a_network_failure_writes_no_file_and_does_not_fail(
     assert calls == 2
     assert "::warning::" in capsys.readouterr().out
     assert not (tmp_path / fq.QUOTE_FILE).exists()
+
+
+@pytest.mark.parametrize("exc_factory", [
+    lambda: http.client.IncompleteRead(b"partial"),
+    lambda: http.client.RemoteDisconnected("remote closed"),
+    lambda: ConnectionResetError("connection reset by peer"),
+])
+def test_read_stage_disconnect_retries_once_and_warns(
+        exc_factory, tmp_path: Path, monkeypatch, capsys) -> None:
+    """4-B: r.read() 階段發生 IncompleteRead / RemoteDisconnected / ConnectionResetError 須重試 1 次並只警告。"""
+    calls = 0
+
+    class _BrokenReadResp:
+        status = 200
+
+        def read(self) -> bytes:
+            raise exc_factory()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout=15.0):
+        nonlocal calls
+        calls += 1
+        return _BrokenReadResp()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(fq, "RETRY_DELAY", 0)
+    rc = fq.main(["--out", str(tmp_path)])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert calls == 2, f"r.read() 中斷應重試 1 次(共 2 次),實際 {calls}"
+    assert "::warning::" in out
+    assert not (tmp_path / fq.QUOTE_FILE).exists()
+
+
+def test_read_stage_incomplete_read_publishes_when_retry_succeeds(
+        tmp_path: Path, monkeypatch) -> None:
+    """4-B 對照組:第 1 次 r.read() 發生 IncompleteRead、第 2 次重試成功時應正常發布。"""
+    calls = 0
+
+    class _FlakyReadResp:
+        status = 200
+
+        def __init__(self, attempt: int):
+            self.attempt = attempt
+
+        def read(self) -> bytes:
+            if self.attempt == 1:
+                raise http.client.IncompleteRead(b"partial")
+            return json.dumps(REAL).encode()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout=15.0):
+        nonlocal calls
+        calls += 1
+        return _FlakyReadResp(calls)
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(fq, "RETRY_DELAY", 0)
+    assert fq.main(["--out", str(tmp_path)]) == 0
+    assert calls == 2
+    assert (tmp_path / fq.QUOTE_FILE).exists()
 
 
 def test_the_published_file_is_strict_json_with_no_nan(

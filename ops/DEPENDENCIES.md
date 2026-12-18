@@ -139,9 +139,8 @@ BLAS 都還是浮動的,而同一個版本在不同平台可能拿到不同的�
 會不會讓黃金基準漂移」只會在某次有人手動升級時才知道 ——
 而那時沒有人會記得去比對 440 個月。
 
-⚠ canary 目前**從來沒有執行過**(`實測`:它的定義只存在於功能分支,
-而 GitHub 只讀預設分支上的 workflow,所以它的每週排程不存在)。
-在它合併並真的跑過一次之前,上面那段是設計意圖,不是運作中的保護。
+⚠ 歷史附註(2026-10 撰寫當時):canary 最初只存在於功能分支尚未合併;現已合併至
+`main` 並排程於 `.github/workflows/dependency-canary.yml`,實際執行紀錄以 GitHub Actions 為準。
 
 ### 為什麼 L2 要跟 L1 不一樣
 
@@ -213,8 +212,8 @@ key,於是「同一個壞掉的版本組合」每週都會被當成新發現 —
   標頭,以及**實際環境變數的值**(名稱含 TOKEN/SECRET/PASSWORD/API_KEY/PAT
   且長度 ≥ 8)。後者才擋得住「某個 secret 剛好不符合任何已知樣式」。
 - **schema 分離**:寫 `ops/data/deps/install.json`,**不寫**
-  `ops/data/manifest.json`。後者是 PWA 的心跳在讀的那一份,把依賴診斷塞進去
-  等於讓一個與使用者無關的欄位有機會改變 PWA 的心跳判斷。
+  `ops/data/manifest.json`。後者與 `ops/data/heartbeat.txt` 是 PWA 心跳檢查在讀的檔案,
+  把依賴診斷塞進去等於讓一個與使用者無關的欄位有機會改變 PWA 的心跳判斷。
 
 ---
 
@@ -232,13 +231,14 @@ key,於是「同一個壞掉的版本組合」每週都會被當成新發現 —
 
 代價寫出來:`install.json` 約 2–3 KB,一年約 1 MB 的 `ops-data` 歷史。
 
-⚠ 不會造成假的新鮮度:PWA 的 `checkOpsHeartbeat()` 讀的是
-`ops/data/manifest.json` 的 `fetched_at` 最大值,**不是 commit 時間**。
+⚠ 不會造成假的新鮮度:2026-10-20 起 PWA 的 `checkOpsHeartbeat()` 先讀
+`ops/data/heartbeat.txt`(判斷排程有沒有來報到),再讀 `ops/data/manifest.json` 的
+`fetched_at` 最大值(判斷資料有沒有前進),**兩者都不看 commit 時間**。
 所以「每天有 commit」不會讓一份停更的資料看起來很新。
 
-⚠ 那條「跳過 commit」的分支刻意留著,不是死碼:它是「manifest 內容若哪天
-變成穩定的」時仍然正確的守門式。但要知道**它現在幾乎不會被走到** ——
-這個 repo 對「寫了但走不到的退回路徑」有過兩次教訓,所以寧可寫清楚。
+⚠ 歷史附註(2026-10-20 更新):原本的「無差異就跳過 commit」分支已於 `daily-health.yml`
+改為 `git commit --allow-empty`(並印 `::warning::`),確保即使 `heartbeat.txt` 沒有變化仍會
+送出心跳以維持 repo 活動。
 
 ## D5 · Actions 的版本與執行環境也要釘(2026-11-03)
 

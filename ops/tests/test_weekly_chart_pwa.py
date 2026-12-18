@@ -21,6 +21,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+import yaml
+
 from conftest import INDEX, OPS_ROOT, REPO_ROOT, require_js_bridge
 import publish_pwa
 
@@ -42,15 +44,17 @@ def fixtures_weekly_json(tmp_path_factory, sp_daily: pd.DataFrame, vix_daily: pd
     return p
 
 
-def _run(scenario: str, payload_path: Path | None = None) -> dict:
+def _run(scenario: str, payload_path: Path | None = None, now_iso: str | None = None) -> dict:
     require_js_bridge(
         "跑線上真的那支 index.html 週線互動圖:404/壞 JSON 靜默退回月圖、"
         "十字線讀數、月色帶顏色、新鮮度警告、區間/對數/鍵盤互動。失去它,"
         "互動圖壊掉或蓋掉上方讀數都不會被抓到。"
     )
     args = ["node", str(BRIDGE), str(INDEX), scenario]
-    if payload_path is not None:
-        args.append(str(payload_path))
+    if payload_path is not None or now_iso is not None:
+        args.append(str(payload_path) if payload_path is not None else "")
+    if now_iso is not None:
+        args.append(now_iso)
     proc = subprocess.run(
         args,
         capture_output=True,
@@ -92,6 +96,9 @@ def test_weekly_failure_silently_falls_back_to_monthly_without_touching_core(
     assert not ch["chartbarOn"], f"[{scenario}] 月頻退回時週線控制列不該顯示"
     assert not ch["chartreadoutOn"], f"[{scenario}] 月頻退回時週線十字線讀數列不該顯示"
     assert not ch["chartstaleOn"], f"[{scenario}] 沒有週線資料時不該亮「週線舊」警告"
+    # 1-H: 月頻退回時 #chartnote 改為月圖文案,且保留「不改變上方的現金水位」語意
+    assert "不改變上方的現金水位" in ch["chartnoteText"], f"[{scenario}] 月圖退回漏掉誠實度文案:{ch['chartnoteText']!r}"
+    assert "週線" not in ch["chartnoteText"], f"[{scenario}] 月頻退回時 #chartnote 仍寫週線:{ch['chartnoteText']!r}"
     assert ch["clears"] >= 1, f"[{scenario}] 沒有退回繪製月圖(canvas 從未畫過)"
     assert not ch["hasNaN"], f"[{scenario}] 月圖繪製出現 NaN"
 
@@ -227,25 +234,138 @@ def test_freshness_warns_when_weekly_month_is_older_than_core_readout(
     fixtures_weekly_json: Path, ok_run: dict
 ) -> None:
     """週線最後日期月份早於上方讀數 → 琥珀色行出現;同月 → 不出現。"""
-    # 同月 (2026-08 vs 2026-08): 顯示最後日期,不亮警告
+    # 同月 (2026-08 vs 2026-08): 顯示週線最後日期(4-C 截到 min(S&P, VIX)=2026-08-04),不亮警告
     assert ok_run["chart"]["weeklyActive"]
-    assert "2026-08-05" in ok_run["chart"]["chartasof"], (
-        f"圖上必須顯示週線最後日期:{ok_run['chart']['chartasof']!r}"
+    expected_last = json.loads(fixtures_weekly_json.read_text(encoding="utf-8"))["weekly"]["rows"][-1][0]
+    assert expected_last == "2026-08-04"
+    assert expected_last in ok_run["chart"]["chartasof"], (
+        f"圖上必須顯示週線最後日期 {expected_last}:{ok_run['chart']['chartasof']!r}"
     )
     assert not ok_run["chart"]["chartstaleOn"], (
         f"週線與上方讀數同月時不該亮過期行:{ok_run['chart']['chartstaleText']!r}"
     )
     assert ok_run["chart"]["chartstaleText"] == ""
 
-    # 週線停在 2026-06,上方讀數在 2026-08 → 必須亮琥珀色行
-    stale = _run("stale", fixtures_weekly_json)
+    # 週線停在 2026-06,上方讀數在 2026-08 → 必須亮琥珀色行(同時帶出實際日期與天數)
+    stale = _run("stale", fixtures_weekly_json, now_iso="2026-08-06T00:00:00Z")
     ch = stale["chart"]
     assert ch["weeklyActive"]
     assert "2026-06" in ch["chartasof"], f"圖上必須顯示週線最後日期:{ch['chartasof']!r}"
     assert ch["chartstaleOn"], "週線月份早於上方讀數時必須亮琥珀色行 #chartstale"
-    assert re.fullmatch(r"週線資料停在 2026-06-\d{2},比上方讀數舊", ch["chartstaleText"]), (
+    assert re.fullmatch(r"週線資料停在 2026-06-\d{2}（已 \d+ 天）,比上方讀數舊", ch["chartstaleText"]), (
         f"新鮮度文案不符規格:{ch['chartstaleText']!r}"
     )
+
+    # 月初跨月但距今 <= 10 天:仍因月份落後而亮警告
+    turn = _run("stale_recent_month_turn", now_iso="2026-08-03T00:00:00Z")
+    assert turn["chart"]["chartstaleOn"]
+    assert turn["chart"]["chartstaleText"] == "週線資料停在 2026-07-31,比上方讀數舊"
+
+
+def test_freshness_catches_same_month_stale_empty_core_and_ahead_mismatch() -> None:
+    """1-B: 同月超過 10 天、coreYM 為空但超過 10 天、以及週線比上方讀數新(錯位)都必須亮 #chartstale。"""
+    # 同月但距今 15 天 (> 10):必亮,且寫出實際日期與天數
+    sm_stale = _run("same_month_stale", now_iso="2026-08-20T00:00:00Z")
+    assert sm_stale["chart"]["chartstaleOn"], f"同月停更 15 天未亮 #chartstale:{sm_stale['chart']}"
+    assert "2026-08-05" in sm_stale["chart"]["chartstaleText"]
+    assert "15 天" in sm_stale["chart"]["chartstaleText"]
+
+    # 對照組:同月剛好 10 天 (== 10):不亮
+    sm_ok = _run("same_month_boundary", now_iso="2026-08-15T00:00:00Z")
+    assert not sm_ok["chart"]["chartstaleOn"], f"剛好 10 天不該誤報:{sm_ok['chart']['chartstaleText']!r}"
+
+    # coreYM 空(首載核心離線)但週線距今 15 天:仍須依天數亮警告
+    nc_stale = _run("no_core_stale", now_iso="2026-08-20T00:00:00Z")
+    assert nc_stale["chart"]["chartstaleOn"], f"coreYM 空且週線舊 15 天未亮:{nc_stale['chart']}"
+    assert "2026-08-05" in nc_stale["chart"]["chartstaleText"]
+    assert "15 天" in nc_stale["chart"]["chartstaleText"]
+
+    # 對照組:coreYM 空但週線新鮮 (1 天):不亮
+    nc_ok = _run("no_core_fresh", now_iso="2026-08-06T00:00:00Z")
+    assert not nc_ok["chart"]["chartstaleOn"]
+
+    # 週線(2026-08-05)比上方快取(2026-06)新 → 時點錯位必提示
+    ahead = _run("weekly_ahead", now_iso="2026-08-06T00:00:00Z")
+    assert ahead["chart"]["chartstaleOn"], f"週線比上方讀數新(錯位)未亮提示:{ahead['chart']}"
+    assert "2026-08-05" in ahead["chart"]["chartstaleText"]
+    assert "2026-06" in ahead["chart"]["chartstaleText"]
+
+
+@pytest.mark.parametrize("scenario", [
+    "bad_null", "bad_empty_str", "bad_false", "bad_negative", "bad_over_one",
+])
+def test_parse_weekly_rejects_non_number_and_out_of_range_values(scenario: str) -> None:
+    """1-A: null / '' / false / 負數 / >1 一律拒絕並安全退回月圖,絕不靜默轉成 0%。"""
+    got = _run(scenario)
+    assert not got["chart"]["weeklyActive"], f"[{scenario}] 不合法數值竟進了週線模式:{got['chart']}"
+    assert got["chart"]["chartmode"] == "月頻檢視"
+
+
+def test_visibilitychange_refreshes_all_layers_after_6h_and_skips_when_fresh() -> None:
+    """1-C: 切回前景逾 6 小時須一併重抓 core / heartbeat / signals / weekly;未逾時則不重抓。"""
+    got = _run("visibility_refresh")
+    vis = got["visibility"]
+    assert vis["freshCounts"] == {"sp": 0, "vix": 0, "heartbeat": 0, "signals": 0, "weekly": 0}, (
+        f"快取未逾 6 小時不應重抓:{vis['freshCounts']}"
+    )
+    for k in ("sp", "vix", "heartbeat", "signals", "weekly"):
+        assert vis["staleCounts"][k] >= 1, f"逾 6 小時切回前景漏抓 {k}:{vis['staleCounts']}"
+
+
+def test_wheel_drag_touch_and_zoom_crosshair_edge_behaviors(fixtures_weekly_json: Path) -> None:
+    """1-D / 1-E / 1-F / 1-G 互動邊界行為測試。"""
+    got = _run("edge_interactions", fixtures_weekly_json)
+    ed = got["edge"]
+
+    # 1-D: deltaY===0 與 |deltaX|>|deltaY| 不縮放、不 preventDefault;垂直滾輪照常縮放
+    assert ed["afterHoriz"]["start"] == ed["beforeWheel"]["start"]
+    assert ed["afterHoriz"]["end"] == ed["beforeWheel"]["end"]
+    assert ed["afterHoriz"]["defaultPrevented"] is False
+    assert ed["afterDiag"]["start"] == ed["beforeWheel"]["start"]
+    assert ed["afterDiag"]["end"] == ed["beforeWheel"]["end"]
+    assert ed["afterDiag"]["defaultPrevented"] is False
+    assert ed["afterVert"]["defaultPrevented"] is True
+    assert (ed["afterVert"]["end"] - ed["afterVert"]["start"]) < (ed["beforeWheel"]["end"] - ed["beforeWheel"]["start"])
+
+    # 1-E: 1px 抖動不清除 range;mouseleave 不中斷拖曳,在 window 上移動仍可平移並清 range
+    assert ed["afterJitter"]["range"] == "8y"
+    assert ed["afterJitter"]["start"] == ed["beforeDrag"]["start"]
+    assert ed["afterJitter"]["end"] == ed["beforeDrag"]["end"]
+    assert ed["afterLeaveWhileDrag"]["dragging"] is True
+    assert ed["afterPanOutside"]["range"] is None
+    assert ed["afterPanOutside"]["start"] != ed["beforeDrag"]["start"]
+    assert ed["afterMouseUp"]["dragging"] is False
+
+    # 1-F: 單指垂直捲動鎖定後早退不改 hoverIdx 與讀數,且不 preventDefault;非 cancelable 水平事件不拋錯
+    assert ed["afterTouchVert"]["locked"] == "v"
+    assert ed["afterTouchVert"]["hoverIdx"] == ed["idxAfterTouchStart"]
+    assert ed["afterTouchVert"]["readout"] == ed["roAfterTouchStart"]
+    assert ed["afterTouchVert"]["defaultPrevented"] is False
+    assert ed["nonCancelableThrew"] is False
+
+    # 1-G: zoomWeekly 與雙指 pinch 使舊 hoverIdx 落出可視區後,須夾回可視區並同步更新讀數與 aria-label
+    for tag, res in (("zoomWeekly", ed["afterZoomClamp"]), ("pinch", ed["afterPinchClamp"])):
+        assert res["earlyIdx"] < res["start"], f"[{tag}] 前置條件:舊點應已落出可視區左界:{res}"
+        assert res["start"] <= res["hoverIdx"] <= res["end"], f"[{tag}] hoverIdx 未夾回可視區:{res}"
+        assert res["hoverDate"] in res["readout"], f"[{tag}] 讀數列未更新為可視區日期:{res}"
+        assert f"目前檢視 {res['hoverDate']}" in res["ariaLabel"], f"[{tag}] aria-label 未同步:{res}"
+
+
+def test_check_weekly_ignores_stale_out_of_order_response() -> None:
+    """1-H: 較早發出的慢請求後到並失敗時,不得把較新成功的週線圖打回月圖。"""
+    got = _run("race_out_of_order")
+    assert got["race"]["afterFast"]["weeklyActive"] is True
+    assert got["race"]["afterSlowLate"]["weeklyActive"] is True
+    assert got["race"]["afterSlowLate"]["chartmode"] == ""
+    assert "週線價格只是脈絡" in got["race"]["afterSlowLate"]["chartnoteText"]
+
+
+def test_weekly_stale_days_matches_config_yml(html: str) -> None:
+    """index.html WEEKLY_STALE_DAYS 必須等於 ops/config.yml 的 pwa.weekly.max_age_days。"""
+    cfg = yaml.safe_load((OPS_ROOT / "config.yml").read_text(encoding="utf-8"))
+    m = re.search(r"const WEEKLY_STALE_DAYS\s*=\s*(\d+)", html)
+    assert m, "index.html 找不到 WEEKLY_STALE_DAYS"
+    assert cfg["pwa"]["weekly"]["max_age_days"] == int(m.group(1))
 
 
 def test_missing_monthly_entry_renders_as_missing_not_zero() -> None:

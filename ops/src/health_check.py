@@ -751,6 +751,78 @@ def check_published_signals(cfg: dict) -> list[Result]:
     return [Result(name, OK, f"{gen}({age} 天前),{len(flags)} 條警訊")]
 
 
+def check_published_weekly(cfg: dict) -> list[Result]:
+    """線上那份 `weekly_chart.json` 還新不新、PWA 讀不讀得懂。
+
+    照 `check_published_signals` 的先例:
+      - `publish_pwa.py` 三份獨立容錯且 workflow 掛 `continue-on-error`,
+        `weekly_chart.json` 單獨失敗時 workflow 仍綠,只有獨立健檢抓得到停更。
+      - 刻意【不】併入 `check_published_mirror()`,也不計入 `mirror_is_serving()`
+        —— 週線圖是唯讀脈絡,不得改變代理鏈的嚴重程度。
+      - 用 `_reject_js_hostile` 嚴格解析(瀏覽器 `JSON.parse` 判準),並核對
+        `parseWeeklyChart()` 必要的 columns、最小列數與最後一週日期新鮮度。
+    """
+    wcfg = cfg["pwa"]["weekly"]
+    name = "PWA 週線圖"
+    try:
+        r = _get_live(wcfg["url"])
+        if r.status_code != 200:
+            return [Result(name, FAIL,
+                           f"HTTP {r.status_code} —— PWA 週線互動圖會退回月頻檢視")]
+        payload = json.loads(r.text, parse_constant=_reject_js_hostile)
+    except Exception as exc:  # noqa: BLE001
+        return [Result(name, FAIL, f"讀取失敗:{exc}")]
+
+    if not isinstance(payload, dict):
+        return [Result(name, FAIL, "根節點不是 JSON 物件 —— PWA parseWeeklyChart 會退回月圖")]
+
+    wk = payload.get("weekly")
+    mo = payload.get("monthly")
+    if not isinstance(wk, dict) or not isinstance(mo, dict):
+        return [Result(name, FAIL, "缺 weekly 或 monthly 區塊 —— PWA parseWeeklyChart 會退回月圖")]
+
+    want_wk_cols = ["date", "sp_close", "vix_close", "vix_high"]
+    want_mo_cols = ["ym", "cash", "mom_cash", "vix_cash"]
+    wk_cols = wk.get("columns")
+    mo_cols = mo.get("columns")
+    if not isinstance(wk_cols, list) or wk_cols[:4] != want_wk_cols:
+        return [Result(name, FAIL,
+                       f"weekly.columns 不符({wk_cols!r}),預期 {want_wk_cols}")]
+    if not isinstance(mo_cols, list) or mo_cols[:4] != want_mo_cols:
+        return [Result(name, FAIL,
+                       f"monthly.columns 不符({mo_cols!r}),預期 {want_mo_cols}")]
+
+    wk_rows = wk.get("rows")
+    mo_rows = mo.get("rows")
+    if not isinstance(wk_rows, list) or not isinstance(mo_rows, list):
+        return [Result(name, FAIL, "weekly.rows 或 monthly.rows 不是陣列")]
+
+    min_wk = wcfg["min_weekly_rows"]
+    min_mo = wcfg["min_monthly_rows"]
+    if len(wk_rows) < min_wk:
+        return [Result(name, FAIL,
+                       f"週線只有 {len(wk_rows)} 週,低於下限 {min_wk} —— 歷史區間被截斷")]
+    if len(mo_rows) < min_mo:
+        return [Result(name, FAIL,
+                       f"月水位只有 {len(mo_rows)} 個月,低於下限 {min_mo} —— 色帶歷史不完整")]
+
+    last_row = wk_rows[-1]
+    last_raw = last_row[0] if isinstance(last_row, list) and len(last_row) >= 4 else None
+    last_day = _as_date(str(last_raw)) if isinstance(last_raw, str) else None
+    if last_day is None:
+        return [Result(name, FAIL,
+                       f"最後一週日期不是有效日期({last_raw!r})—— 檔案格式壞了")]
+
+    age = _days_between(last_day, today_utc())
+    limit = wcfg["max_age_days"]
+    if age > limit:
+        return [Result(name, FAIL,
+                       f"最後一週 {last_day},已 {age} 天(上限 {limit})—— "
+                       f"weekly_chart.json 停更,PWA 會顯示過期週線")]
+    return [Result(name, OK,
+                   f"{len(wk_rows)} 週 / {len(mo_rows)} 月,最後 {last_day}({age} 天前)")]
+
+
 def mirror_is_serving(results: list[Result]) -> bool:
     """鏡像這兩項是不是都沒失敗。
 
@@ -825,8 +897,9 @@ def run_all() -> list[Result]:
     mirror = check_published_mirror(cfg)
     results += mirror
     # ⚠ 刻意【不】併進 mirror 那個清單:`mirror_is_serving()` 決定代理鏈的
-    #    嚴重程度,而體制層是輔助讀數,不該有能力把趨勢腿的判定推成紅燈。
+    #    嚴重程度,而體制層與週線圖是輔助/脈絡層,不該有能力把趨勢腿的判定推成紅燈。
     results += check_published_signals(cfg)
+    results += check_published_weekly(cfg)
     results += check_proxies(cfg, mirror_ok=mirror_is_serving(mirror))
     results += check_pwa_deploy(cfg)
     results += check_worker(cfg)
