@@ -664,7 +664,7 @@ def test_codex_section_4_1_lists_new_chart_ids() -> None:
     sec = text[text.index("### 4.1"):text.index("### 4.2")]
     for dom_id in (
         "chart", "chartpanel", "chartmode", "chartasof", "chartstale",
-        "chartbar", "chartvix", "chartreadout", "chartnote",
+        "chartbar", "chartvix", "chartreadout", "chartnote", "chartlive",
     ):
         assert dom_id in sec, f"CODEX.md §4.1 漏列了 DOM id: {dom_id}"
 
