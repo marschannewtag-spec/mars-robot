@@ -527,7 +527,7 @@
   </div>
   <div class="chartreadout" id="chartreadout"></div>
   <canvas id="chart" tabindex="0" role="img" aria-label="現金水位歷史圖表" width="720" height="340"></canvas>
-  <div class="note" id="chartnote" style="margin-top:7px">背景色塊是月頻引擎算出的現金水位;週線價格只是脈絡，不改變上方的現金水位。</div>
+  <div class="note" id="chartnote" style="margin-top:7px">色柱是月頻引擎算出的歷史現金水位;圖表只供脈絡，不改變上方的現金水位。</div>
 </div>
 
 <div class="block">
@@ -1530,6 +1530,11 @@ function setChartCoreYM(ymStr){
 }
 
 function isWeeklyNum(x){return typeof x==="number"&&isFinite(x);}
+function isValidIsoDate(dt){
+  if(typeof dt!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(dt))return false;
+  const ms=Date.parse(dt+"T00:00:00Z");
+  return isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===dt;
+}
 function parseWeeklyChart(raw){
   try{
     if(!raw||typeof raw!=="object")return null;
@@ -1544,7 +1549,7 @@ function parseWeeklyChart(raw){
       const r=wk.rows[i];
       if(!Array.isArray(r)||r.length<4)return null;
       const dt=r[0], sp=r[1], vc=r[2], vh=r[3];
-      if(typeof dt!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(dt))return null;
+      if(!isValidIsoDate(dt))return null;
       if(!isWeeklyNum(sp)||!(sp>0)||!isWeeklyNum(vc)||!(vc>0)||!isWeeklyNum(vh)||!(vh>0))return null;
       rows.push([dt,sp,vc,vh]);
     }
@@ -1553,7 +1558,7 @@ function parseWeeklyChart(raw){
       const r=mo.rows[i];
       if(!Array.isArray(r)||r.length<4)return null;
       const mym=r[0], cash=r[1], mc=r[2], vc=r[3];
-      if(typeof mym!=="string"||!/^\d{4}-\d{2}$/.test(mym))return null;
+      if(typeof mym!=="string"||!/^\d{4}-(0[1-9]|1[0-2])$/.test(mym))return null;
       if(!isWeeklyNum(cash)||cash<0||cash>1||!isWeeklyNum(mc)||mc<0||mc>1||!isWeeklyNum(vc)||vc<0||vc>1)return null;
       mMap[mym]={cash,mom:mc,vix:vc};
     }
@@ -1894,10 +1899,10 @@ function drawWeeklyChart(){
   }
 }
 
-function setWeeklyRange(rangeKey){
+function setWeeklyRange(rangeKey,opts){
   const st=wkState(); if(!st.data)return;
   st.range=rangeKey;
-  if(rangeKey==="all") st.scale="log";
+  if(rangeKey==="all"&&opts&&opts.autoLog) st.scale="log";
   const b=weeklyRangeBounds(st.data.rows,rangeKey);
   st.start=b[0]; st.end=b[1];
   st.crosshairOn=false;
@@ -1990,7 +1995,10 @@ function bindWeeklyEvents(){
   const bar=$("chartbar"), cv=$("chart");
   if(bar){
     bar.querySelectorAll("[data-range]").forEach(btn=>{
-      btn.addEventListener("click",()=>setWeeklyRange(btn.getAttribute("data-range")));
+      btn.addEventListener("click",()=>{
+        const k=btn.getAttribute("data-range");
+        setWeeklyRange(k,{autoLog:k==="all"});
+      });
     });
     bar.querySelectorAll("[data-scale]").forEach(btn=>{
       btn.addEventListener("click",()=>setWeeklyScale(btn.getAttribute("data-scale")));
@@ -2001,7 +2009,10 @@ function bindWeeklyEvents(){
 
   cv.addEventListener("mousedown",e=>{
     if(!isWeeklyActive()||e.button!==0)return;
-    st.drag={kind:"mouse",x0:e.clientX,start0:st.start,end0:st.end,moved:false};
+    st.drag={kind:"mouse",x0:e.clientX,start0:st.start,end0:st.end,moved:false,outside:false};
+  });
+  cv.addEventListener("mouseenter",()=>{
+    if(st.drag&&st.drag.kind==="mouse") st.drag.outside=false;
   });
   window.addEventListener("mousemove",e=>{
     if(!isWeeklyActive()||!st.drag||st.drag.kind!=="mouse")return;
@@ -2028,13 +2039,38 @@ function bindWeeklyEvents(){
     scheduleWeeklyDraw();
   });
   window.addEventListener("mouseup",()=>{
-    if(st.drag&&st.drag.kind==="mouse") st.drag=null;
+    if(st.drag&&st.drag.kind==="mouse"){
+      const wasOutside=st.drag.outside;
+      st.drag=null;
+      if(wasOutside&&isWeeklyActive()){
+        st.crosshairOn=false;
+        st.hoverIdx=Math.round(st.end);
+        renderWeeklyReadout(st.hoverIdx);
+        updateWeeklyAria();
+        scheduleWeeklyDraw();
+      }
+    }
+  });
+  window.addEventListener("blur",()=>{
+    if(st.drag||st.pinch){
+      const wasOutside=!!(st.drag&&st.drag.kind==="mouse"&&st.drag.outside);
+      st.drag=null; st.pinch=null;
+      if(wasOutside&&isWeeklyActive()){
+        st.crosshairOn=false;
+        st.hoverIdx=Math.round(st.end);
+        renderWeeklyReadout(st.hoverIdx);
+        updateWeeklyAria();
+        scheduleWeeklyDraw();
+      }
+    }
   });
   cv.addEventListener("mouseleave",()=>{
-    if(!isWeeklyActive()||(st.drag&&st.drag.kind==="mouse"))return;
+    if(!isWeeklyActive())return;
+    if(st.drag&&st.drag.kind==="mouse"){st.drag.outside=true;return;}
     st.crosshairOn=false;
     st.hoverIdx=Math.round(st.end);
     renderWeeklyReadout(st.hoverIdx);
+    updateWeeklyAria();
     scheduleWeeklyDraw();
   });
   cv.addEventListener("wheel",e=>{
@@ -2128,6 +2164,7 @@ function bindWeeklyEvents(){
 
 function initWeeklyChart(parsed){
   const st=wkState();
+  const hadData=!!st.data;
   st.data=parsed; st.retry=0;
   bindWeeklyEvents();
   if($("chartmode")) $("chartmode").textContent="";
@@ -2135,7 +2172,18 @@ function initWeeklyChart(parsed){
   if($("chartreadout")) $("chartreadout").classList.add("on");
   if($("chartnote")) $("chartnote").textContent=CHART_NOTE_WEEKLY;
   updateChartFreshness();
-  setWeeklyRange(st.range||"8y");
+  if(hadData&&st.range===null){
+    const b=clampWeeklyView(st.start,st.end,parsed.rows.length);
+    st.start=b[0]; st.end=b[1];
+    st.crosshairOn=false;
+    st.hoverIdx=Math.round(st.end);
+    syncWeeklyControls();
+    renderWeeklyReadout(st.hoverIdx);
+    updateWeeklyAria();
+    scheduleWeeklyDraw();
+  }else{
+    setWeeklyRange(st.range||"8y");
+  }
 }
 
 function fallbackMonthlyChart(){

@@ -190,6 +190,70 @@ function makeWeeklyResponse() {
           },
         },
       };
+    case "bad_date_99":
+      return {
+        kind: "json",
+        body: {
+          generated_at: "2026-08-05T12:00:00+00:00",
+          note: base.note,
+          weekly: {
+            columns: ["date", "sp_close", "vix_close", "vix_high"],
+            rows: [["2026-99-99", 6974.12, 23.80, 26.10]],
+          },
+          monthly: {
+            columns: ["ym", "cash", "mom_cash", "vix_cash"],
+            rows: [["2026-08", 0.6, 0.6, 0.24]],
+          },
+        },
+      };
+    case "bad_date_feb30":
+      return {
+        kind: "json",
+        body: {
+          generated_at: "2026-08-05T12:00:00+00:00",
+          note: base.note,
+          weekly: {
+            columns: ["date", "sp_close", "vix_close", "vix_high"],
+            rows: [["2026-02-30", 6974.12, 23.80, 26.10]],
+          },
+          monthly: {
+            columns: ["ym", "cash", "mom_cash", "vix_cash"],
+            rows: [["2026-02", 0.6, 0.6, 0.24]],
+          },
+        },
+      };
+    case "bad_month_00":
+      return {
+        kind: "json",
+        body: {
+          generated_at: "2026-08-05T12:00:00+00:00",
+          note: base.note,
+          weekly: {
+            columns: ["date", "sp_close", "vix_close", "vix_high"],
+            rows: [["2026-08-05", 6974.12, 23.80, 26.10]],
+          },
+          monthly: {
+            columns: ["ym", "cash", "mom_cash", "vix_cash"],
+            rows: [["2026-00", 0.6, 0.6, 0.24]],
+          },
+        },
+      };
+    case "bad_month_13":
+      return {
+        kind: "json",
+        body: {
+          generated_at: "2026-08-05T12:00:00+00:00",
+          note: base.note,
+          weekly: {
+            columns: ["date", "sp_close", "vix_close", "vix_high"],
+            rows: [["2026-08-05", 6974.12, 23.80, 26.10]],
+          },
+          monthly: {
+            columns: ["ym", "cash", "mom_cash", "vix_cash"],
+            rows: [["2026-13", 0.6, 0.6, 0.24]],
+          },
+        },
+      };
     case "stale": {
       const cut = {
         ...base,
@@ -702,7 +766,20 @@ if (scenario === "edge_interactions") {
   await flush();
   const afterPanOutside = { range: st.range, start: st.start, end: st.end };
   w.dispatchEvent(new w.MouseEvent("mouseup", { bubbles: true }));
-  const afterMouseUp = { dragging: !!st.drag };
+  await flush();
+  const afterMouseUp = {
+    dragging: !!st.drag,
+    crosshairOn: st.crosshairOn,
+    hoverIdx: st.hoverIdx,
+    endRounded: Math.round(st.end),
+    ariaLabel: cv.getAttribute("aria-label"),
+  };
+
+  // A4: window blur 必須清除進行中的 drag 與 pinch
+  cv.dispatchEvent(new w.MouseEvent("mousedown", { button: 0, clientX: 300, bubbles: true }));
+  const draggingBeforeBlur = !!st.drag;
+  w.dispatchEvent(new w.Event("blur"));
+  const afterBlurDrag = { before: draggingBeforeBlur, after: !!st.drag };
 
   // 1-F: 單指垂直捲動 (locked==="v") 早退不改 hoverIdx/readout,且水平不可取消事件不報錯
   w.setWeeklyRange("8y");
@@ -783,11 +860,42 @@ if (scenario === "edge_interactions") {
     ariaLabel: cv.getAttribute("aria-label"),
   };
 
+  // A4: pinch 中 window blur 清除 st.pinch
+  cv.dispatchEvent(makeTouchEv("touchstart", [
+    { clientX: 600, clientY: 150 },
+    { clientX: 700, clientY: 150 },
+  ]));
+  const pinchingBeforeBlur = !!st.pinch;
+  w.dispatchEvent(new w.Event("blur"));
+  const afterBlurPinch = { before: pinchingBeforeBlur, after: !!st.pinch };
+
+  // A5: 刷新時保留全段手動線性刻度與手動縮放視窗
+  const bar = el("chartbar");
+  bar.querySelector('[data-range="all"]').click();
+  await flush();
+  const allAutoScale = st.scale;
+  bar.querySelector('[data-scale="linear"]').click();
+  await flush();
+  await w.checkWeekly(true);
+  await flush();
+  const afterReloadAllLinear = { allAutoScale, range: st.range, scale: st.scale };
+
+  w.setWeeklyRange("8y");
+  w.setWeeklyScale("log");
+  w.zoomWeekly(0.5, 0.5);
+  await flush();
+  const beforeReloadManual = { range: st.range, scale: st.scale, start: st.start, end: st.end };
+  await w.checkWeekly(true);
+  await flush();
+  const afterReloadManual = { range: st.range, scale: st.scale, start: st.start, end: st.end };
+
   out.edge = {
     beforeWheel, afterHoriz, afterDiag, afterVert,
     beforeDrag, afterJitter, afterLeaveWhileDrag, afterPanOutside, afterMouseUp,
+    afterBlurDrag, afterBlurPinch,
     idxAfterTouchStart, roAfterTouchStart, afterTouchVert, nonCancelableThrew,
     afterZoomClamp, afterPinchClamp,
+    afterReloadAllLinear, beforeReloadManual, afterReloadManual,
   };
 }
 

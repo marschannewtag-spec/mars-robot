@@ -292,6 +292,16 @@ def test_freshness_catches_same_month_stale_empty_core_and_ahead_mismatch() -> N
 
 
 @pytest.mark.parametrize("scenario", [
+    "bad_date_99", "bad_date_feb30", "bad_month_00", "bad_month_13",
+])
+def test_parse_weekly_rejects_invalid_calendar_dates_and_months(scenario: str) -> None:
+    """A3: 2026-99-99 / 2026-02-30(會被 Date.parse 進位)與 00/13 月必須拒收並退回月圖。"""
+    got = _run(scenario)
+    assert not got["chart"]["weeklyActive"], f"[{scenario}] 無效日曆日期/月份竟被放行:{got['chart']}"
+    assert got["chart"]["chartmode"] == "月頻檢視"
+
+
+@pytest.mark.parametrize("scenario", [
     "bad_null", "bad_empty_str", "bad_false", "bad_negative", "bad_over_one",
 ])
 def test_parse_weekly_rejects_non_number_and_out_of_range_values(scenario: str) -> None:
@@ -335,6 +345,19 @@ def test_wheel_drag_touch_and_zoom_crosshair_edge_behaviors(fixtures_weekly_json
     assert ed["afterPanOutside"]["range"] is None
     assert ed["afterPanOutside"]["start"] != ed["beforeDrag"]["start"]
     assert ed["afterMouseUp"]["dragging"] is False
+    # A4: 拖曳出畫布放開後必須清十字線並重設 hoverIdx 與 aria-label;window blur 清 drag/pinch
+    assert ed["afterMouseUp"]["crosshairOn"] is False, "拖曳出畫布放開後十字線未清除"
+    assert ed["afterMouseUp"]["hoverIdx"] == ed["afterMouseUp"]["endRounded"]
+    assert "目前檢視" not in ed["afterMouseUp"]["ariaLabel"]
+    assert ed["afterBlurDrag"] == {"before": True, "after": False}
+    assert ed["afterBlurPinch"] == {"before": True, "after": False}
+
+    # A5: 刷新保留使用者的刻度與手動縮放視窗(只有點擊全段按鈕才自動切對數)
+    assert ed["afterReloadAllLinear"]["allAutoScale"] == "log"
+    assert ed["afterReloadAllLinear"]["range"] == "all"
+    assert ed["afterReloadAllLinear"]["scale"] == "linear"
+    assert ed["beforeReloadManual"]["range"] is None
+    assert ed["afterReloadManual"] == ed["beforeReloadManual"]
 
     # 1-F: 單指垂直捲動鎖定後早退不改 hoverIdx 與讀數,且不 preventDefault;非 cancelable 水平事件不拋錯
     assert ed["afterTouchVert"]["locked"] == "v"
@@ -405,10 +428,18 @@ def test_weekly_chart_layer_does_not_touch_core_readouts(
 
 
 def test_honesty_caption_is_always_present(html: str, ok_run: dict) -> None:
-    """誠實度說明固定存在於圖下方。"""
+    """誠實度說明固定存在於圖下方,且初始 HTML 靜態文案與月頻檢視(CHART_NOTE_MONTHLY)一致(A6)。"""
     want = "背景色塊是月頻引擎算出的現金水位;週線價格只是脈絡，不改變上方的現金水位"
     assert want in html
     assert want in ok_run["chart"]["chartnoteText"]
+
+    m_const = re.search(r'const CHART_NOTE_MONTHLY\s*=\s*"([^"]+)"', html)
+    assert m_const, "找不到 CHART_NOTE_MONTHLY"
+    m_dom = re.search(r'<div[^>]*id="chartnote"[^>]*>([^<]+)</div>', html)
+    assert m_dom, "找不到 #chartnote 靜態標記"
+    assert m_dom.group(1) == m_const.group(1), (
+        f"A6: 初始靜態 #chartnote({m_dom.group(1)!r}) 與 CHART_NOTE_MONTHLY({m_const.group(1)!r}) 不一致"
+    )
 
 
 # ==========================================================================
