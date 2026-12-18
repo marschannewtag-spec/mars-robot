@@ -423,11 +423,14 @@ if (scenario === "interactions") {
   }
 
   // 驗證所有畫出來的月色帶顏色都是合法的 riskColor(monthly cash)
+  const cashLevels = [...new Set(Object.values(mMap).map((m) => m.cash))].sort((a, b) => a - b);
+  const bandByCash = cashLevels.map((cash) => ({ cash, color: w.weeklyBandColor(cash) }));
   const validBandColors = new Set(
     Object.values(mMap).map((m) => w.weeklyBandColor(m.cash)).filter(Boolean)
   );
   const drawnBands = [...new Set(rec.log.fillRects.map((r) => r.fillStyle))];
   const allBandsValid = drawnBands.length > 0 && drawnBands.every((c) => validBandColors.has(c));
+  const riskColorOverflowMatchesFull = w.riskColor(1.2) === w.riskColor(1.0);
 
   // 區間切換: 3y / 8y / 15y
   btnRange("3y").click();
@@ -489,8 +492,10 @@ if (scenario === "interactions") {
     afterAll,
     afterLinear,
     probes,
+    bandByCash,
     drawnBands,
     allBandsValid,
+    riskColorOverflowMatchesFull,
     after3y,
     after15y,
     after8y,
