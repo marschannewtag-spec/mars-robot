@@ -132,7 +132,8 @@ VIX 領先腿  風險 <=0.5 → 0% ; >0.5 → 24% ; >1.0 → 42% ; >1.8 → 66% 
 bigpct verdict asof allin momcash vixcash momdesc vixdesc defnote lagnote
 mainstate svix svixd sma smad sfresh sfreshd tfill tmark tval tempstate
 ddbig ddverdict oddrows domscores flaglist regimeage warncount regimepanel opsnote
-srcnote
+srcnote chart chartpanel chartmode chartlg chartasof chartstale chartbar chartvix
+chartreadout chartnote
 ```
 
 ### 4.2 顏色是資料,不是裝飾

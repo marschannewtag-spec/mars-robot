@@ -96,6 +96,14 @@ def test_core_readout_ids_are_present(defined_ids: list[str]) -> None:
         "verdict",    # 文字判讀
         "momcash", "vixcash",   # 兩條腿
         "chart",      # 歷史圖
+        "chartpanel", # 歷史圖區塊
+        "chartmode",  # 月頻檢視退回標記
+        "chartasof",  # 週線資料最後日期
+        "chartstale", # 週線落後上方讀數的琥珀色警示列
+        "chartbar",   # 區間與刻度控制列
+        "chartvix",   # VIX 副軸切換膠囊
+        "chartreadout", # 圖上方固定十字線讀數列
+        "chartnote",  # 誠實度說明列
         "defnote",    # 價格定義退回的警示列
         "lagnote",    # 資料落後的警示列
         "opsnote",    # 心跳指示器
