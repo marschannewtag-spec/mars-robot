@@ -49,10 +49,12 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import engine  # noqa: E402
 import fetch_data  # noqa: E402
 from console import force_utf8  # noqa: E402
 
@@ -61,6 +63,15 @@ PWA_DIR = OPS_ROOT / "data" / "pwa"
 
 SP_MONTHLY = "sp_monthly.json"
 VIX_DAILY = "vix_daily.csv"
+WEEKLY_CHART = "weekly_chart.json"
+
+# 週線互動圖資料起點:對齊 VIX 起始月(1990-01)與引擎 440 個月黃金窗口。
+WEEKLY_START = "1990-01"
+WEEKLY_START_DATE = "1990-01-01"
+WEEKLY_NOTE = (
+    "月水位由月頻引擎算出，週線只供圖表脈絡，不改變現金水位。"
+    "由 ops/src/publish_pwa.py 產生。"
+)
 
 # VIX 日K 要發幾年。
 #
@@ -136,6 +147,104 @@ def vix_payload(vix_daily: pd.DataFrame, years: int = PWA_VIX_YEARS,
     return out.to_csv(index=False, lineterminator="\n")
 
 
+def _utc_week_start(ts: pd.Series) -> pd.Series:
+    """UTC 時間戳 -> 該週週一 00:00:00 UTC(週一到週日為一週)。
+
+    用週一起點分組而非 `strftime("%Y-%W")` 或 `resample("W")`:
+      - `%Y-%W` 會把跨年那一週(例如 12/30..01/03)硬拆成兩週
+      - `resample("W")` 會把週日期標成週日(休市日),而不是最後一個交易日
+    """
+    day = ts.dt.normalize()
+    return day - pd.to_timedelta(day.dt.weekday, unit="D")
+
+
+def weekly_chart_payload(
+    sp_daily: pd.DataFrame,
+    vix_daily: pd.DataFrame,
+    now: datetime | None = None,
+) -> dict:
+    """日K -> 週線互動圖緊湊 JSON(1990-01 起)。
+
+    - weekly:以 UTC 週一到週日分組,每週取最後一個交易日(S&P 收盤、VIX 收盤)
+      與該週 VIX 日內最高(HIGH,不是最高收盤;HIGH 缺漏時退回 CLOSE)。
+    - monthly:直接呼叫 `engine.py` 現有函式算出每月現金水位與兩腿各自的值,
+      不做 shift(1)(這是訊號不是回測部位,與 PWA 上方數字同義)。
+    """
+    sp = sp_daily.copy()
+    sp["date"] = pd.to_datetime(sp["date"], utc=True, format="mixed")
+    sp["close"] = pd.to_numeric(sp["close"], errors="coerce")
+    sp = sp[np.isfinite(sp["close"]) & (sp["close"] > 0)].dropna(subset=["date"])
+    sp = sp.sort_values("date")
+
+    vix = vix_daily.copy()
+    vix["DATE"] = pd.to_datetime(vix["DATE"], utc=True, format="mixed")
+    vix["CLOSE"] = pd.to_numeric(vix["CLOSE"], errors="coerce")
+    if "HIGH" in vix.columns:
+        vix["HIGH"] = pd.to_numeric(vix["HIGH"], errors="coerce")
+    else:
+        vix["HIGH"] = vix["CLOSE"]
+    vix = vix[np.isfinite(vix["CLOSE"])].dropna(subset=["DATE"])
+    vix["HIGH"] = vix["HIGH"].where(np.isfinite(vix["HIGH"]), vix["CLOSE"])
+    vix = vix.sort_values("DATE")
+
+    weekly_rows: list[list[str | float]] = []
+    if len(sp) and len(vix):
+        sp["week"] = _utc_week_start(sp["date"])
+        sp_g = sp.groupby("week", sort=True)
+        sp_w = pd.DataFrame({
+            "date": sp_g["date"].last().dt.strftime("%Y-%m-%d"),
+            "sp_close": sp_g["close"].last().round(2),
+        })
+
+        vix["week"] = _utc_week_start(vix["DATE"])
+        vix_g = vix.groupby("week", sort=True)
+        vix_w = pd.DataFrame({
+            "vix_close": vix_g["CLOSE"].last().round(2),
+            "vix_high": vix_g["HIGH"].max().round(2),
+        })
+
+        merged = sp_w.join(vix_w, how="inner").sort_index()
+        merged = merged[merged["date"] >= WEEKLY_START_DATE]
+        weekly_rows = [
+            [str(d), float(sc), float(vc), float(vh)]
+            for d, sc, vc, vh in zip(
+                merged["date"],
+                merged["sp_close"],
+                merged["vix_close"],
+                merged["vix_high"],
+            )
+        ]
+
+    monthly_rows: list[list[str | float]] = []
+    if len(sp_daily) and len(vix_daily):
+        # 傳入全段日K(含 1990 之前)讓 engine 的 12 個月動能腿完成暖機,算完再切 1990-01 起。
+        sig = engine.signal_frame(
+            engine.sp_monthly(sp_daily),
+            engine.build_vix_monthly(vix_daily),
+        )
+        sig = sig[sig["ym"] >= WEEKLY_START]
+        monthly_rows = [
+            [str(ym), float(c), float(mc), float(vc)]
+            for ym, c, mc, vc in zip(
+                sig["ym"], sig["cash"], sig["mom_cash"], sig["vix_cash"]
+            )
+        ]
+
+    stamp = (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")
+    return {
+        "generated_at": stamp,
+        "note": WEEKLY_NOTE,
+        "weekly": {
+            "columns": ["date", "sp_close", "vix_close", "vix_high"],
+            "rows": weekly_rows,
+        },
+        "monthly": {
+            "columns": ["ym", "cash", "mom_cash", "vix_cash"],
+            "rows": monthly_rows,
+        },
+    }
+
+
 def _publish_sp(out: Path, now: datetime | None) -> dict:
     sp = sp_monthly_payload(fetch_data.load("sp_daily", refresh_if_missing=False), now)
     text = json.dumps(sp, ensure_ascii=False, separators=(",", ":")) + "\n"
@@ -163,10 +272,38 @@ def _publish_vix(out: Path, now: datetime | None) -> dict:
     }
 
 
-def publish(out_dir: Path | None = None, now: datetime | None = None) -> dict:
-    """產生兩個檔案,回傳摘要(給 workflow 的 log 與健檢用)。
+def _publish_weekly(out: Path, now: datetime | None) -> dict:
+    sp_daily = fetch_data.load("sp_daily", refresh_if_missing=False)
+    vix_daily = fetch_data.load("vix", refresh_if_missing=False)
+    payload = weekly_chart_payload(sp_daily, vix_daily, now=now)
+    weekly_rows = payload["weekly"]["rows"]
+    monthly_rows = payload["monthly"]["rows"]
+    if not weekly_rows:
+        raise ValueError("weekly_chart 聚合後一週都沒有")
+    if not monthly_rows:
+        raise ValueError("weekly_chart 聚合後一個月份都沒有")
+    text = (
+        json.dumps(
+            payload,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+        + "\n"
+    )
+    (out / WEEKLY_CHART).write_text(text, encoding="utf-8", newline="\n")
+    return {
+        "weekly_rows": len(weekly_rows),
+        "weekly_last": weekly_rows[-1][0],
+        "weekly_months": len(monthly_rows),
+        "weekly_bytes": len(text.encode("utf-8")),
+    }
 
-    ⚠ 兩個發布物【各自獨立】成功或失敗,不綁在一起。
+
+def publish(out_dir: Path | None = None, now: datetime | None = None) -> dict:
+    """產生三個檔案,回傳摘要(給 workflow 的 log 與健檢用)。
+
+    ⚠ 三個發布物【各自獨立】成功或失敗,不綁在一起。
 
     原本是一個函式一路寫到底,於是**任何一個來源掛掉都會讓兩份鏡像一起凍結**。
     在乾淨的 runner 上這很容易發生:`data/raw/*.csv` 不進版控,只有
@@ -176,13 +313,18 @@ def publish(out_dir: Path | None = None, now: datetime | None = None) -> dict:
     這是「一個故障擴散成兩個」的典型形狀。分開之後,壞掉的那一份沿用
     分支上的舊版(舊資料好過沒資料),好的那一份照常更新,而「舊版有多舊」
     由健檢的 `PWA 資料鏡像` 兩項分別報告 —— 它們本來就是分開的兩項。
+    `weekly_chart.json` 同樣獨立容錯,失敗不得影響 sp/vix 兩份既有鏡像。
     """
     out = out_dir or PWA_DIR
     out.mkdir(parents=True, exist_ok=True)
 
     summary: dict = {}
     errors: dict[str, str] = {}
-    for name, fn in (("sp", _publish_sp), ("vix", _publish_vix)):
+    for name, fn in (
+        ("sp", _publish_sp),
+        ("vix", _publish_vix),
+        ("weekly", _publish_weekly),
+    ):
         try:
             summary.update(fn(out, now))
         except Exception as exc:  # noqa: BLE001
@@ -206,11 +348,11 @@ def main() -> int:
     errors = summary.get("errors") or {}
     for name, msg in errors.items():
         print(f"[warn] {name} 鏡像沒有更新:{msg}", file=sys.stderr)
-    # 只有【兩份都失敗】才回非零。一份成功一份失敗仍然回 0,因為成功的那一份
+    # 只有【全部都失敗】才回非零。只要有任何一份成功仍然回 0,因為成功的那一份
     # 真的更新了 —— 把它報成失敗會讓 workflow 的 log 看起來像什麼都沒做。
     # 真正的「舊版有多舊」由健檢的 `PWA 資料鏡像` 兩項分別報告(讀線上那一份),
     # 所以這裡的 exit code 只負責描述這一步做了什麼,不負責判斷嚴重程度。
-    return 1 if len(errors) == 2 else 0
+    return 1 if len(errors) == 3 else 0
 
 
 if __name__ == "__main__":
