@@ -307,6 +307,7 @@ mom_cash」,字串比對會把那段說明本身判成違規,逼人刪掉最該�
 - **週線健檢用消費端的尺＋欄位單一來源**:`health_check.py::check_published_weekly` 獨立監控 `weekly_chart.json`(不計入 `mirror_is_serving`),以瀏覽器 `parseWeeklyChart()` 同判準逐列驗嚴格 `YYYY-MM-DD`/`YYYY-MM`、有限非 bool 數值(`sp/vc/vh > 0`、`cash/mc/vc ∈ [0,1]`)、拒 `NaN/Infinity` 與未來日 `> today+1`、週日/月別嚴格遞增,且 `monthly` 末月 `>=` `weekly` 末週前月(容月初最多 1 月落差)。欄位名唯一來源為 `publish_pwa.WEEKLY_COLUMNS`/`MONTHLY_COLUMNS`,由 `test_index_html_parse_weekly_columns_match_publish_pwa` 對帳。
 - **週線新鮮度三判準與缺月水位契約**:`updateChartFreshness()` 必顯示週線末日並以三條件點亮 `#chartstale`(月份落後核心／逾 `WEEKLY_STALE_DAYS` 與 `config.yml` `pwa.weekly.max_age_days` 對帳／週線超前核心時點錯位,`coreYM` 為空仍驗天數)。缺月水位必標「缺資料」禁畫 `0%`;`parseWeeklyChart()` 拒所有非 `number`(`null`/`""`/`false`)與無效日曆日。
 - **統一刷新、恢復清除與請求序號**:`#refresh` 與 `visibilitychange`(>6h)共用 `refreshAll(force)` 涵蓋核心／心跳／體制／週線。重複或併發非同步流程須:(1) 監控與資料恢復新鮮時呼叫 `opsClear()` 清除 `#opsnote`(離線/失敗不清也不亮);(2) 用遞增請求序號忽略過期回應(`load()` 的 `_loadReqId` 與 `checkWeekly()` 的 `st.reqId`:每個 `await` 後與 `catch` 內過期即中止,`load()` 的 `finally` 僅在最新請求解除 `.spin`)。
+- **真瀏覽器檢查(CI 的 `browser` job,2026-12-19 起)**:`ops/e2e/make_data.py` 用正式發布函式從 `tests/fixtures/` 產資料,`ops/e2e/browser_check.mjs` 以 Chromium 在 375 與 1280 兩種寬度離線開頁,斷言資料畫出、無水平溢出、axe(WCAG 2A/2AA/2.1AA + best-practice)零違規、無頁面例外;`--self-test` 故意塞低對比與溢出元素,必須被抓到。jsdom 量不到的版面與對比靠它,不要拿 jsdom 通過代替。本機沒有 Playwright 自帶的 Chromium 時可設 `PW_CHANNEL=chrome`。契約由 `test_browser_check.py` 釘住。
 - **外部字串一律 `esc()`**:`signals.json` 帶有外部來源的值(國發會燈號、
   錯誤訊息),直接進 `innerHTML` 等於把被入侵的資料源變成 XSS 入口。
   對應四道防線的第 4 條。
