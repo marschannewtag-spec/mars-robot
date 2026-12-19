@@ -1349,6 +1349,7 @@ const OPS_STALE_DAYS=4;   // 心跳是每日的;4 天容得下週末與單次 ou
 // 「監控已 N 天沒有心跳」—— 那句話是錯的,而它指向的修法(去看排程有沒有
 // 被停用)也是錯的。說錯話的警示燈和不會響的警示燈一樣沒用。
 function opsWarn(html){const el=$("opsnote");if(!el)return;el.classList.add("on");el.innerHTML=html;}
+function opsClear(){const el=$("opsnote");if(!el)return;el.classList.remove("on");el.innerHTML="";}
 function opsMonitorDead(days){
   opsWarn("<b>背後的自動監控已 "+days+" 天沒有心跳。</b>每日資料健檢可能已停止運作"
     +"（GitHub 會自動停用長期靜置 repo 的排程流程）。<br>"
@@ -1369,7 +1370,9 @@ function checkOpsDataAge(monitorAlive,force){
       const ts=Object.values(m||{}).map(v=>Date.parse(v&&v.fetched_at)).filter(isFinite);
       if(!ts.length)return;
       const days=Math.floor((Date.now()-Math.max.apply(null,ts))/864e5);
-      if(days<OPS_STALE_DAYS)return;
+      // 只有真的讀到新鮮資料(心跳正常且 manifest 新鮮,或無心跳退回判準且 manifest 新鮮)
+      // 才清掉舊警示;抓不到/離線/解析不到時不清也不亮,維持既有狀態。
+      if(days<OPS_STALE_DAYS){opsClear();return;}
       if(monitorAlive)opsDataStalled(days);else opsMonitorDead(days);
     })
     .catch(()=>{});   // 刻意吞掉,理由見上
