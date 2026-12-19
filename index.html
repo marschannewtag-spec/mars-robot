@@ -1051,7 +1051,7 @@ function drawChart(hist){
   x.strokeStyle="rgba(255,255,255,.9)";x.lineWidth=1.5;x.stroke();
   // 現金軸的刻度字 —— 畫在柱子與 S&P 線【之後】,否則會被蓋掉。
   x.fillStyle="#949494";x.font="11px Inter,system-ui,sans-serif";
-  x.textAlign="left";x.textBaseline="middle";
+  x.textBaseline="middle";
   x.textAlign="right";
   TICKS.forEach(v=>{x.fillText((v*100)+"%",pad.l-7,Math.round(cy(v))+.5);});
   x.textBaseline="alphabetic";
