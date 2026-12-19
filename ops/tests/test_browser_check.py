@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -21,6 +22,14 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CHECK = REPO_ROOT / "ops/e2e/browser_check.mjs"
 MAKE = REPO_ROOT / "ops/e2e/make_data.py"
+
+
+def _js_code(path: Path) -> str:
+    """去掉 // 與 /* */ 註解的 JS。判準要對準程式做了什麼,不是說明文字裡出現過哪些字 ——
+    註解裡寫著 `route.abort()` 而程式碼沒呼叫,掃整檔會照樣綠(Antigravity 2026-12-19 審查)。"""
+    src = path.read_text(encoding="utf-8")
+    src = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+    return re.sub(r"(?m)(^|[^:\"'])//.*$", r"\1", src)
 
 
 def _browser_job() -> dict:
@@ -45,29 +54,36 @@ def test_the_browser_job_runs_both_the_check_and_its_self_test() -> None:
 
 
 def test_make_data_uses_the_real_publishers() -> None:
-    src = MAKE.read_text(encoding="utf-8")
+    """用 AST 找真的呼叫,不是字串 —— 模組 docstring 本身就寫著這些函式名。"""
+    tree = ast.parse(MAKE.read_text(encoding="utf-8"))
+    called = {f"{n.func.value.id}.{n.func.attr}" for n in ast.walk(tree)
+              if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+              and isinstance(n.func.value, ast.Name)}
     for fn in ("publish_pwa.sp_monthly_payload", "publish_pwa.vix_payload",
                "publish_pwa.weekly_chart_payload", "fetch_signals.build_signals"):
-        assert fn in src, f"make_data.py 沒有用 {fn} —— 瀏覽器檢查吃的資料會和真的發布物漂開"
+        assert fn in called, f"make_data.py 沒有呼叫 {fn} —— 瀏覽器檢查吃的資料會和真的發布物漂開"
 
 
 def test_the_check_blocks_every_outside_request() -> None:
-    src = CHECK.read_text(encoding="utf-8")
+    src = _js_code(CHECK)
     assert 'page.route("**/*"' in src, "沒有攔下全部請求"
     assert "route.abort()" in src, "沒列出的請求沒有被中止 —— L2 會出網"
 
 
 def test_served_files_match_what_index_html_fetches() -> None:
-    """browser_check 回應的 ops-data 檔名,必須都是 index.html 真的會抓的;
-    index.html 抓的 ops-data 檔(除了刻意回 404 的 vix_today.json)也都要有人回應。"""
+    """browser_check 回應的 ops-data 路徑(完整路徑),必須都是 index.html 真的會抓的;
+    index.html 抓的(除了刻意回 404 的那一個)也都要有人回應。"""
     html = (REPO_ROOT / "index.html").read_text(encoding="utf-8")
-    src = CHECK.read_text(encoding="utf-8")
+    src = _js_code(CHECK)
     prefix = re.search(r'const OPS_DATA = "([^"]+)"', src).group(1)
-    fetched = {u.rsplit("/", 1)[1] for u in re.findall(re.escape(prefix) + r'[^"]+', html)}
-    served = set(re.findall(r'"([a-z_]+\.(?:json|csv|txt))"',
-                            re.search(r"const SERVED = new Set\(\[(.*?)\]\)", src, re.S).group(1)))
+    fetched = {u[len(prefix):] for u in re.findall(re.escape(prefix) + r'[^"]+', html)}
+    block = re.search(r"const SERVED = new Map\(\[(.*?)\]\);", src, re.S).group(1)
+    served = set(re.findall(r'\[\s*"([^"]+)"\s*,', block))
+    expected_404 = re.search(r'const EXPECTED_404 = "([^"]+)"', src).group(1)
     assert len(fetched) >= 6, f"只從 index.html 找到 {fetched} —— 掃描可能壞了"
-    assert served <= fetched, f"browser_check 回應了 index.html 不會抓的檔:{served - fetched}"
-    missing = fetched - served - {"vix_today.json"}
+    assert len(served) >= 6, f"只從 SERVED 找到 {served} —— 掃描可能壞了"
+    assert served <= fetched, f"browser_check 回應了 index.html 不會抓的路徑:{served - fetched}"
+    assert expected_404 in fetched, f"刻意回 404 的 {expected_404} 不是 index.html 會抓的路徑"
+    missing = fetched - served - {expected_404}
     assert not missing, (f"index.html 會抓 {missing},但 browser_check 沒回應 —— "
                          "那一塊會因為 404 而隱藏,檢查等於掃一個空殼")
