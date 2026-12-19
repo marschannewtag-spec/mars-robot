@@ -1051,7 +1051,7 @@ function drawChart(hist){
   x.strokeStyle="rgba(255,255,255,.9)";x.lineWidth=1.5;x.stroke();
   // 現金軸的刻度字 —— 畫在柱子與 S&P 線【之後】,否則會被蓋掉。
   x.fillStyle="#949494";x.font="11px Inter,system-ui,sans-serif";
-  x.textAlign="left";x.textBaseline="middle";
+  x.textBaseline="middle";
   x.textAlign="right";
   TICKS.forEach(v=>{x.fillText((v*100)+"%",pad.l-7,Math.round(cy(v))+.5);});
   x.textBaseline="alphabetic";
@@ -1276,7 +1276,9 @@ function render(data,fetchedAt,fromCache){
   renderOdds(data);
 }
 
+let _loadReqId=0;
 async function load(force){
+  const id=++_loadReqId;
   const btn=$("refresh");btn.classList.add("spin");$("err").style.display="none";
   try{
     const [vtRaw, spRes, quote]=await Promise.all([
@@ -1288,22 +1290,26 @@ async function load(force){
       fetchT(VIX_TODAY_URL,force?{cache:"reload"}:{},6000)
         .then(r=>r.ok?r.json():null).catch(()=>null)
     ]);
+    if(id!==_loadReqId)return;
     const [vt,vlive]=withLiveVixRow(vtRaw,quote);
     const vliveAt=liveQuoteTime(quote,vlive!==null);
     const vixRows=parseCSV(vt);
     const data=compute(spRes.spArr,vixRows); data.src=spRes.src; data.altDef=!!spRes.altDef; data.vixLive=vlive; data.vixLiveAt=vliveAt;
-    const srcCheck=await crossCheckSP(spRes,vixRows,force); data.srcCheck=srcCheck;
+    const srcCheck=await crossCheckSP(spRes,vixRows,force);
+    if(id!==_loadReqId)return;
+    data.srcCheck=srcCheck;
     const at=Date.now();
     try{localStorage.setItem(LS,JSON.stringify({vt,vlive,vliveAt,spArr:spRes.spArr,src:spRes.src,altDef:!!spRes.altDef,srcCheck,at}));}catch(e){}
     render(data,at,false);
   }catch(e){
+    if(id!==_loadReqId)return;
     const o=readCache();
     const painted=o?paintFromCache(o):false;
     $("err").style.display="block";
     $("err").textContent=painted
       ? "目前離線或來源無回應 — 顯示上次抓到的資料。連線後按「更新」即可刷新。"
       : "無法抓取資料"+(getKey()?"(API key 可能錯誤或額度用盡,可清空 key 改用預設的本專案資料鏡像)":"")+"。請確認網路後重試。";
-  }finally{btn.classList.remove("spin");}
+  }finally{if(id===_loadReqId)btn.classList.remove("spin");}
 }
 
 function refreshAll(force){
@@ -1349,6 +1355,7 @@ const OPS_STALE_DAYS=4;   // 心跳是每日的;4 天容得下週末與單次 ou
 // 「監控已 N 天沒有心跳」—— 那句話是錯的,而它指向的修法(去看排程有沒有
 // 被停用)也是錯的。說錯話的警示燈和不會響的警示燈一樣沒用。
 function opsWarn(html){const el=$("opsnote");if(!el)return;el.classList.add("on");el.innerHTML=html;}
+function opsClear(){const el=$("opsnote");if(!el)return;el.classList.remove("on");el.innerHTML="";}
 function opsMonitorDead(days){
   opsWarn("<b>背後的自動監控已 "+days+" 天沒有心跳。</b>每日資料健檢可能已停止運作"
     +"（GitHub 會自動停用長期靜置 repo 的排程流程）。<br>"
@@ -1369,7 +1376,9 @@ function checkOpsDataAge(monitorAlive,force){
       const ts=Object.values(m||{}).map(v=>Date.parse(v&&v.fetched_at)).filter(isFinite);
       if(!ts.length)return;
       const days=Math.floor((Date.now()-Math.max.apply(null,ts))/864e5);
-      if(days<OPS_STALE_DAYS)return;
+      // 只有真的讀到新鮮資料(心跳正常且 manifest 新鮮,或無心跳退回判準且 manifest 新鮮)
+      // 才清掉舊警示;抓不到/離線/解析不到時不清也不亮,維持既有狀態。
+      if(days<OPS_STALE_DAYS){opsClear();return;}
       if(monitorAlive)opsDataStalled(days);else opsMonitorDead(days);
     })
     .catch(()=>{});   // 刻意吞掉,理由見上

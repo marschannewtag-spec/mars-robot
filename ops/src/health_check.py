@@ -771,6 +771,13 @@ def _strict_iso_date(raw: object) -> date | None:
     return parsed if parsed.isoformat() == raw else None
 
 
+def _prev_ym(day: date) -> str:
+    """回傳 `day` 所在月份的前一個月 `YYYY-MM`(含跨年 1 月回退去年 12 月)。"""
+    if day.month == 1:
+        return f"{day.year - 1:04d}-12"
+    return f"{day.year:04d}-{day.month - 1:02d}"
+
+
 def check_published_weekly(cfg: dict) -> list[Result]:
     """線上那份 `weekly_chart.json` 還新不新、PWA 讀不讀得懂。
 
@@ -835,6 +842,9 @@ def check_published_weekly(cfg: dict) -> list[Result]:
         if day is None:
             return [Result(name, FAIL,
                            f"weekly.rows[{idx}] 日期不是嚴格 YYYY-MM-DD({row[0]!r}) —— PWA parseWeeklyChart 會退回月圖")]
+        if last_day is not None and day <= last_day:
+            return [Result(name, FAIL,
+                           f"weekly.rows[{idx}] 日期未嚴格遞增({row[0]} <= {last_day}) —— 排序異常或重複週列")]
         sp_v, vc_v, vh_v = row[1], row[2], row[3]
         if not (_is_finite_num(sp_v) and sp_v > 0
                 and _is_finite_num(vc_v) and vc_v > 0
@@ -843,6 +853,7 @@ def check_published_weekly(cfg: dict) -> list[Result]:
                            f"weekly.rows[{idx}] 數值不合法({row[1:4]!r}) —— PWA parseWeeklyChart 會退回月圖")]
         last_day = day
 
+    last_ym: str | None = None
     for idx, row in enumerate(mo_rows):
         if not isinstance(row, list) or len(row) < 4:
             return [Result(name, FAIL,
@@ -851,12 +862,16 @@ def check_published_weekly(cfg: dict) -> list[Result]:
         if not isinstance(ym_raw, str) or not _STRICT_ISO_YM.fullmatch(ym_raw):
             return [Result(name, FAIL,
                            f"monthly.rows[{idx}] 月份不是嚴格 YYYY-MM({ym_raw!r}) —— PWA parseWeeklyChart 會退回月圖")]
+        if last_ym is not None and ym_raw <= last_ym:
+            return [Result(name, FAIL,
+                           f"monthly.rows[{idx}] 月份未嚴格遞增({ym_raw} <= {last_ym}) —— 排序異常或重複月列")]
         cash_v, mc_v, vc_v = row[1], row[2], row[3]
         if not (_is_finite_num(cash_v) and 0.0 <= cash_v <= 1.0
                 and _is_finite_num(mc_v) and 0.0 <= mc_v <= 1.0
                 and _is_finite_num(vc_v) and 0.0 <= vc_v <= 1.0):
             return [Result(name, FAIL,
                            f"monthly.rows[{idx}] 數值不合法({row[1:4]!r}) —— PWA parseWeeklyChart 會退回月圖")]
+        last_ym = ym_raw
 
     today = today_utc()
     if last_day is None:
@@ -864,6 +879,15 @@ def check_published_weekly(cfg: dict) -> list[Result]:
     if last_day > today + timedelta(days=1):
         return [Result(name, FAIL,
                        f"最後一週日期 {last_day} 在未來(今天 {today}) —— 檔案日期異常")]
+
+    # monthly 最後月份至少須涵蓋到「weekly 最後一週所在月份的前一個月」:
+    # 容許當月尚未產生月列時的 1 個月合理落差(例如月初新週剛切進下月),
+    # 但擋住月頻合併停更數月/數年時仍靠 min_monthly_rows 矇混過關的靜默退化。
+    min_required_ym = _prev_ym(last_day)
+    if last_ym is None or last_ym < min_required_ym:
+        return [Result(name, FAIL,
+                       f"monthly 最後月份 {last_ym} 落後 weekly 最後一週 {last_day}"
+                       f"(至少須涵蓋至 {min_required_ym}) —— 月色帶停更,PWA 會顯示缺資料")]
 
     age = _days_between(last_day, today)
     limit = wcfg["max_age_days"]

@@ -554,6 +554,12 @@ def _weekly_cfg() -> dict:
     return yaml.safe_load((OPS_ROOT / "config.yml").read_text(encoding="utf-8"))
 
 
+def _shift_ym(ym: str, delta_months: int) -> str:
+    y, m = (int(p) for p in ym.split("-"))
+    total = y * 12 + (m - 1) + delta_months
+    return f"{total // 12:04d}-{total % 12 + 1:02d}"
+
+
 def _healthy_weekly_payload(
     days_old: int = 0,
     *,
@@ -562,16 +568,25 @@ def _healthy_weekly_payload(
     wk_cols: list[str] | None = None,
     mo_cols: list[str] | None = None,
     last_date_override: str | None = None,
+    last_ym_override: str | None = None,
 ) -> dict:
     wcfg = _weekly_cfg()["pwa"]["weekly"]
     nw = wcfg["min_weekly_rows"] if n_weekly is None else n_weekly
     nm = wcfg["min_monthly_rows"] if n_monthly is None else n_monthly
-    last_day = (hc.today_utc() - timedelta(days=days_old)).isoformat()
+    base_day = hc.today_utc() - timedelta(days=days_old)
+    last_day = base_day.isoformat()
     last_str = last_date_override if last_date_override is not None else last_day
-    w_rows = [["2000-01-07", 1400.0, 21.0, 23.0]] * max(0, nw - 1)
+    w_rows = [
+        [(base_day - timedelta(days=7 * (nw - 1 - i))).isoformat(), 1400.0, 21.0, 23.0]
+        for i in range(max(0, nw - 1))
+    ]
     if nw > 0:
         w_rows.append([last_str, 6500.0, 18.0, 20.0])
-    m_rows = [["2000-01", 0.0, 0.0, 0.0]] * nm
+    end_ym = last_ym_override if last_ym_override is not None else base_day.strftime("%Y-%m")
+    m_rows = [
+        [_shift_ym(end_ym, -(nm - 1 - i)), 0.0, 0.0, 0.0]
+        for i in range(nm)
+    ]
     return {
         "generated_at": f"{last_day}T03:00:00+00:00",
         "note": publish_pwa.WEEKLY_NOTE,
@@ -658,35 +673,41 @@ def test_weekly_health_check_validates_rows_with_consumer_rules_and_future_date(
         monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(last_date_override="2026-02-30")))
     ).failed
 
-    # 2) 非最後一列(中間舊列)壞日期 / 壞數值 / bool → FAIL
+    # 2) 非最後一列(中間舊列)壞日期 / 壞數值 / bool → FAIL(壞數值沿用原列日期以免被遞增檢核先截走)
     for bad_w_row in (
         ["2026-99-99", 5000.0, 18.0, 20.0],
-        ["2026-01-09", None, 18.0, 20.0],
-        ["2026-01-09", True, 18.0, 20.0],
-        ["2026-01-09", 5000.0, 0.0, 20.0],
-        ["2026-01-09", 5000.0, 18.0, -5.0],
-        ["2026-01-09", "5000", 18.0, 20.0],
+        [None, None, 18.0, 20.0],
+        [None, True, 18.0, 20.0],
+        [None, 5000.0, 0.0, 20.0],
+        [None, 5000.0, 18.0, -5.0],
+        [None, "5000", 18.0, 20.0],
     ):
         p = _healthy_weekly_payload(0)
-        p["weekly"]["rows"][5] = bad_w_row
+        row = list(bad_w_row)
+        if row[0] is None:
+            row[0] = p["weekly"]["rows"][5][0]
+        p["weekly"]["rows"][5] = row
         res = _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(200, json.dumps(p)))
-        assert res.failed, f"壞週線列 {bad_w_row!r} 竟回 {res.status}: {res.detail}"
+        assert res.failed, f"壞週線列 {row!r} 竟回 {res.status}: {res.detail}"
 
     # 3) monthly.rows 壞月份(00/13/無連字號)與壞數值(None/bool/<0/>1/str) → FAIL
     for bad_m_row in (
         ["2026-13", 0.3, 0.3, 0.0],
         ["2026-00", 0.3, 0.3, 0.0],
         ["202608", 0.3, 0.3, 0.0],
-        ["2026-08", None, 0.0, 0.0],
-        ["2026-08", False, 0.0, 0.0],
-        ["2026-08", -0.1, 0.0, 0.0],
-        ["2026-08", 0.3, 1.2, 0.0],
-        ["2026-08", "0.3", 0.0, 0.0],
+        [None, None, 0.0, 0.0],
+        [None, False, 0.0, 0.0],
+        [None, -0.1, 0.0, 0.0],
+        [None, 0.3, 1.2, 0.0],
+        [None, "0.3", 0.0, 0.0],
     ):
         p = _healthy_weekly_payload(0)
-        p["monthly"]["rows"][5] = bad_m_row
+        row = list(bad_m_row)
+        if row[0] is None:
+            row[0] = p["monthly"]["rows"][5][0]
+        p["monthly"]["rows"][5] = row
         res = _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(200, json.dumps(p)))
-        assert res.failed, f"壞月列 {bad_m_row!r} 竟回 {res.status}: {res.detail}"
+        assert res.failed, f"壞月列 {row!r} 竟回 {res.status}: {res.detail}"
 
     # 4) 未來日期邊界:today + 1 天允許(OK),today + 2 天與遠未來必須 FAIL
     tomorrow = (hc.today_utc() + timedelta(days=1)).isoformat()
@@ -702,6 +723,75 @@ def test_weekly_health_check_validates_rows_with_consumer_rules_and_future_date(
         monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(last_date_override="2099-01-01")))
     )
     assert fut99.failed and "未來" in fut99.detail
+
+
+def test_weekly_health_check_requires_monthly_to_cover_within_one_month_of_weekly(monkeypatch) -> None:
+    """G-1: monthly 最後月份必須 >= weekly 最後一週所在月份的前一個月(含跨年與對照組)。"""
+    from datetime import date as _date
+
+    cfg = _weekly_cfg()
+
+    # 1) 一般月份(2026-12-18):同月 OK、前一個月(2026-11)容許 OK、差兩個月(2026-10)與凍結(2023-05) FAIL
+    monkeypatch.setattr(hc, "today_utc", lambda: _date(2026, 12, 18))
+    assert _run_weekly_hc(
+        monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(0, last_ym_override="2026-12")))
+    ).status == hc.OK
+    assert _run_weekly_hc(
+        monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(0, last_ym_override="2026-11")))
+    ).status == hc.OK
+    lag2 = _run_weekly_hc(
+        monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(0, last_ym_override="2026-10")))
+    )
+    assert lag2.failed and "2026-11" in lag2.detail, lag2.detail
+    frozen = _run_weekly_hc(
+        monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(0, last_ym_override="2023-05")))
+    )
+    assert frozen.failed and "2023-05" in frozen.detail, frozen.detail
+
+    # 2) 跨年邊界(2027-01-05):2027-01 與 2026-12 皆 OK,2026-11 FAIL
+    monkeypatch.setattr(hc, "today_utc", lambda: _date(2027, 1, 5))
+    assert _run_weekly_hc(
+        monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(0, last_ym_override="2027-01")))
+    ).status == hc.OK
+    assert _run_weekly_hc(
+        monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(0, last_ym_override="2026-12")))
+    ).status == hc.OK
+    jan_lag = _run_weekly_hc(
+        monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(0, last_ym_override="2026-11")))
+    )
+    assert jan_lag.failed and "2026-12" in jan_lag.detail, jan_lag.detail
+
+
+def test_weekly_health_check_requires_strictly_increasing_dates_and_months(monkeypatch) -> None:
+    """G-1: weekly 日期與 monthly 月份皆須嚴格遞增(擋亂序、重複與中間夾帶未來日期)。"""
+    cfg = _weekly_cfg()
+    assert _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(200, json.dumps(_healthy_weekly_payload(0)))).status == hc.OK
+
+    # weekly 重複日期 → FAIL
+    p_wdup = _healthy_weekly_payload(0)
+    p_wdup["weekly"]["rows"][5][0] = p_wdup["weekly"]["rows"][4][0]
+    r_wdup = _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(200, json.dumps(p_wdup)))
+    assert r_wdup.failed and "嚴格遞增" in r_wdup.detail, r_wdup.detail
+
+    # weekly 開頭夾帶未來日期(尾列正常)→ 遞增檢查必須抓到 FAIL
+    p_wfut = _healthy_weekly_payload(0)
+    p_wfut["weekly"]["rows"][0][0] = "2099-01-01"
+    r_wfut = _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(200, json.dumps(p_wfut)))
+    assert r_wfut.failed and "嚴格遞增" in r_wfut.detail, r_wfut.detail
+
+    # monthly 重複月份 → FAIL
+    p_mdup = _healthy_weekly_payload(0)
+    p_mdup["monthly"]["rows"][5][0] = p_mdup["monthly"]["rows"][4][0]
+    r_mdup = _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(200, json.dumps(p_mdup)))
+    assert r_mdup.failed and "嚴格遞增" in r_mdup.detail, r_mdup.detail
+
+    # monthly 亂序(兩列對調)→ FAIL
+    p_mrev = _healthy_weekly_payload(0)
+    p_mrev["monthly"]["rows"][5], p_mrev["monthly"]["rows"][6] = (
+        p_mrev["monthly"]["rows"][6], p_mrev["monthly"]["rows"][5]
+    )
+    r_mrev = _run_weekly_hc(monkeypatch, cfg, _WeeklyResp(200, json.dumps(p_mrev)))
+    assert r_mrev.failed and "嚴格遞增" in r_mrev.detail, r_mrev.detail
 
 
 def test_weekly_health_check_is_independent_of_mirror_is_serving_and_wired_in_run_all(monkeypatch) -> None:

@@ -379,3 +379,62 @@ def test_refresh_keeps_heartbeat_and_regime_failures_silent(tmp_path: Path) -> N
     assert out["refreshCalls"]["signals"] >= 1
     assert not out["after"]["on"], f"刷新失敗不該點亮 #opsnote:{out['after']}"
     assert not out["after"]["regimeOn"], f"刷新失敗不該打開 #regimepanel:{out['after']}"
+
+
+def test_refresh_clears_opsnote_when_monitor_and_data_recover(tmp_path: Path) -> None:
+    """B-1: 先因心跳停擺亮燈,恢復後按 #refresh 必須清掉 #opsnote,不得黏死舊警報。"""
+    out = _run(tmp_path, {
+        "heartbeat": {"status": 200, "text": _ago(9)},
+        "manifest": {"status": 200, "json": _manifest(9)},
+        "afterRefresh": {
+            "heartbeat": {"status": 200, "text": _ago(0.1)},
+            "manifest": {"status": 200, "json": _manifest(0.1)},
+        },
+    })
+    assert out["initial"]["on"] and "沒有心跳" in out["initial"]["text"], out["initial"]
+    assert not out["after"]["on"], f"恢復後按 #refresh 沒有關掉 #opsnote:{out['after']}"
+    assert out["after"]["text"].strip() == "", f"恢復後 #opsnote 還殘留文字:{out['after']}"
+    assert out["after"]["html"] == "", f"恢復後 #opsnote innerHTML 未清空:{out['after']}"
+
+
+def test_refresh_clears_opsnote_on_fallback_criterion_when_manifest_recovers(
+        tmp_path: Path) -> None:
+    """B-1: 無心跳檔(退回舊判準)但成功讀到新鮮 manifest 時,同樣要清掉舊警報。"""
+    out = _run(tmp_path, {
+        "heartbeat": {"status": 200, "text": _ago(0.2)},
+        "manifest": {"status": 200, "json": _manifest(9)},
+        "afterRefresh": {
+            "heartbeat": {"status": 404},
+            "manifest": {"status": 200, "json": _manifest(0.1)},
+        },
+    })
+    assert out["initial"]["on"] and "仍在運作" in out["initial"]["text"], out["initial"]
+    assert not out["after"]["on"], f"退回判準讀到新鮮 manifest 後未清 #opsnote:{out['after']}"
+    assert out["after"]["text"].strip() == "", out["after"]
+
+
+@pytest.mark.parametrize("name,after_spec", [
+    ("兩邊都離線", {"heartbeat": None, "manifest": None}),
+    ("兩邊都 500", {"heartbeat": {"status": 500}, "manifest": {"status": 500}}),
+    ("心跳新鮮但 manifest 離線", {
+        "heartbeat": {"status": 200, "text": _ago(0.1)},
+        "manifest": None,
+    }),
+    ("無心跳且 manifest 無有效時間戳", {
+        "heartbeat": {"status": 404},
+        "manifest": {"status": 200, "json": {}},
+    }),
+])
+def test_refresh_keeps_existing_opsnote_when_refresh_cannot_confirm_fresh_data(
+        tmp_path: Path, name: str, after_spec: dict) -> None:
+    """B-1 對照組:刷新時抓不到新鮮資料(離線/500/缺時間戳)不清也不亮,維持既有警示。"""
+    out = _run(tmp_path, {
+        "heartbeat": {"status": 200, "text": _ago(9)},
+        "manifest": {"status": 200, "json": _manifest(9)},
+        "afterRefresh": after_spec,
+    })
+    assert out["initial"]["on"] and "9 天" in out["initial"]["text"], out["initial"]
+    assert out["after"]["on"], f"「{name}」不該把既有 #opsnote 清掉:{out['after']}"
+    assert out["after"]["text"] == out["initial"]["text"], (
+        f"「{name}」改動了既有警示文字:\n  前:{out['initial']['text']}\n  後:{out['after']['text']}"
+    )
