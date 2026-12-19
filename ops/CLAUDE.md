@@ -366,8 +366,9 @@ mom_cash」,字串比對會把那段說明本身判成違規,逼人刪掉最該�
 
 ### 四階語意色三方對帳與無障礙底線
 
-- **語意色三方釘死**:`--teal #5EEAD4`／`--amber #FBBF24`／`--orange #FB923C`／`--rose #F54B68` 在 CSS `:root`、JS `riskColor()`、Canvas `WEEKLY_COLORS` 與 Pine `levelColor()` / VIX 腿同步對帳(`test_the_colour_ramp_matches_the_css_tokens`、`test_weekly_canvas_colors_match_root_css_tokens`、`test_pine_semantic_colors_match_pwa_four_tiers`),亮度嚴格遞減。
-- **無障礙底線**:`--rose` 於 `--surf2` 與 `.oddrow`(`opacity: 0.72`)於 `--surf` 對比度 ≥ 4.5:1(WCAG AA);週線背景色帶透明度遞增(`0.12–0.30`)且 `cash=0` 跳過;主內容包於唯一 `<main>`,鍵盤步進經 `#chartlive`(`aria-live="polite"`)播報不洗屏。
+- **四階語意色三方釘死**:CSS `:root` 的四個語意色 token、JS `riskColor()` 與 Pine `levelColor()` / VIX 腿必須同一組顏色,由 `test_the_colour_ramp_matches_the_css_tokens` 與 `test_pine_semantic_colors_match_pwa_four_tiers` 對帳(色碼以 `:root` 為準,不在這裡抄一份 —— 抄了就是第 N+1 份定義)。
+- **週線 Canvas 中性色票集中於 `WEEKLY_COLORS`**,與 `:root` 的中性 token 對帳(`test_weekly_canvas_colors_match_root_css_tokens`);它**不含**四階語意色,月色帶走 `riskColor()`。
+- **無障礙底線**:主內容包於唯一 `<main>`;鍵盤步進經 `#chartlive`(`aria-live="polite"`)播報,不洗屏。對比度與色帶透明度的具體數值看 `index.html` 與對應測試,不寫在這裡。
 
 ### Pine 的驗證分兩段,不要混為一談
 
