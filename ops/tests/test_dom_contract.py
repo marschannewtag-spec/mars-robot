@@ -103,6 +103,7 @@ def test_core_readout_ids_are_present(defined_ids: list[str]) -> None:
         "chartbar",   # 區間與刻度控制列
         "chartvix",   # VIX 副軸切換膠囊
         "chartreadout", # 圖上方固定十字線讀數列
+        "chartlive",  # 週線鍵盤操作無障礙播報區
         "chartnote",  # 誠實度說明列
         "defnote",    # 價格定義退回的警示列
         "lagnote",    # 資料落後的警示列

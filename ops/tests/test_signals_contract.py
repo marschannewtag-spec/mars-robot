@@ -344,9 +344,20 @@ def test_pwa_regime_layer_does_not_touch_the_cash_number(html: str) -> None:
     調整水位,這條會擋下來。
     """
     block = html[html.index("function renderRegime"):html.index("function checkRegime")]
-    core_ids = ["bigpct", "verdict", "momcash", "vixcash", "tmark", "tval",
-                "fill", "cap", "allin", "svix", "sma", "ddbig"]
-    touched = [i for i in core_ids if f'$("{i}")' in block]
+    core_ids = [
+        "bigpct", "verdict", "momcash", "vixcash", "tmark", "tval", "tfill",
+        "allin", "svix", "sma", "ddbig", "mainstate", "asof", "momdesc",
+        "vixdesc", "mompill", "vixpill", "defnote", "lagnote", "opsnote",
+        "srcnote", "tempstate", "err",
+    ]
+    touched = [
+        i for i in core_ids
+        if re.search(
+            r"""(?:\$|getElementById)\(\s*['"`]""" + re.escape(i) + r"""['"`]\s*\)"""
+            r"""|querySelector(?:All)?\(\s*['"`][^'"`]*#""" + re.escape(i) + r"""(?![\w-])""",
+            block,
+        )
+    ]
     assert not touched, f"體制層碰到了核心讀數節點:{touched}"
 
     for fn in ("momCash", "vixCash", "compute(", "paintLadder", "renderTemp"):
