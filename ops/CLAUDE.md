@@ -303,10 +303,10 @@ mom_cash」,字串比對會把那段說明本身判成違規,逼人刪掉最該�
   已用 jsdom 行為測試 `test_regime_fetch_failure_is_silent`(離線 / 非 200 / 壞 JSON →
   隱藏且無未捕捉例外)與 `test_regime_render_exception_logs_to_console_instead_of_hiding_bugs`
   (渲染本身拋例外仍會記到 `console.error`,不被外層空 catch 吞掉)釘住。
-- **週線互動圖只讀脈絡**:`ops/data/pwa/weekly_chart.json` 由 `publish_pwa.py` 產生
-  (週資料截到 `min(S&P 最後日, VIX 最後日)` 保證兩邊已收盤同日),PWA 端唯讀繪圖、
-  不得修改上方現金水位,由 `health_check.py::check_published_weekly` 獨立監控
-  (不計入 `mirror_is_serving`,不改變代理鏈嚴重度)。
+- **週線互動圖只讀脈絡與每週共同交易日**:`weekly_chart.json` 由 `publish_pwa.py` 產生:每週只取 S&P 與 VIX **共同交易日**作週列收盤(兼顧尾端 `min(last)` 與週內休市日),`vix_high` 只計截至該日之日內 `HIGH` 最大值(缺漏退回 `CLOSE`、不得 `< CLOSE`),由 `test_weekly_uses_common_trading_day_on_holiday_and_all_weeks_match_daily_closes` 逐日對帳。PWA 唯讀繪圖、不改水位(`test_weekly_chart_layer_does_not_touch_core_readouts`)。
+- **週線健檢用消費端的尺＋欄位單一來源**:`health_check.py::check_published_weekly` 獨立監控 `weekly_chart.json`(不計入 `mirror_is_serving`),以瀏覽器 `parseWeeklyChart()` 同判準逐列驗嚴格 `YYYY-MM-DD`/`YYYY-MM`、有限非 bool 數值(`sp/vc/vh > 0`、`cash/mc/vc ∈ [0,1]`)、拒 `NaN/Infinity` 與未來日 `> today+1`、週日/月別嚴格遞增,且 `monthly` 末月 `>=` `weekly` 末週前月(容月初最多 1 月落差)。欄位名唯一來源為 `publish_pwa.WEEKLY_COLUMNS`/`MONTHLY_COLUMNS`,由 `test_index_html_parse_weekly_columns_match_publish_pwa` 對帳。
+- **週線新鮮度三判準與缺月水位契約**:`updateChartFreshness()` 必顯示週線末日並以三條件點亮 `#chartstale`(月份落後核心／逾 `WEEKLY_STALE_DAYS` 與 `config.yml` `pwa.weekly.max_age_days` 對帳／週線超前核心時點錯位,`coreYM` 為空仍驗天數)。缺月水位必標「缺資料」禁畫 `0%`;`parseWeeklyChart()` 拒所有非 `number`(`null`/`""`/`false`)與無效日曆日。
+- **統一刷新、恢復清除與請求序號**:`#refresh` 與 `visibilitychange`(>6h)共用 `refreshAll(force)` 涵蓋核心／心跳／體制／週線。重複或併發非同步流程須:(1) 監控與資料恢復新鮮時呼叫 `opsClear()` 清除 `#opsnote`(離線/失敗不清也不亮);(2) 用遞增請求序號忽略過期回應(`load()` 的 `_loadReqId` 與 `checkWeekly()` 的 `st.reqId`:每個 `await` 後與 `catch` 內過期即中止,`load()` 的 `finally` 僅在最新請求解除 `.spin`)。
 - **外部字串一律 `esc()`**:`signals.json` 帶有外部來源的值(國發會燈號、
   錯誤訊息),直接進 `innerHTML` 等於把被入侵的資料源變成 XSS 入口。
   對應四道防線的第 4 條。
@@ -363,6 +363,11 @@ mom_cash」,字串比對會把那段說明本身判成違規,逼人刪掉最該�
 | 1 | `ops/src/engine.py` | **真理來源**。純函式、零 IO、零網路 |
 | 2 | PWA `index.html` 的 JS | `tests/test_parity.py` — jsdom 載入線上真的在跑的那個檔案,逐月精確比對 |
 | 3 | `ops/pine/CashWeightGauge.pine` | **兩段式**,見下 |
+
+### 四階語意色三方對帳與無障礙底線
+
+- **語意色三方釘死**:`--teal #5EEAD4`／`--amber #FBBF24`／`--orange #FB923C`／`--rose #F54B68` 在 CSS `:root`、JS `riskColor()`、Canvas `WEEKLY_COLORS` 與 Pine `levelColor()` / VIX 腿同步對帳(`test_the_colour_ramp_matches_the_css_tokens`、`test_weekly_canvas_colors_match_root_css_tokens`、`test_pine_semantic_colors_match_pwa_four_tiers`),亮度嚴格遞減。
+- **無障礙底線**:`--rose` 於 `--surf2` 與 `.oddrow`(`opacity: 0.72`)於 `--surf` 對比度 ≥ 4.5:1(WCAG AA);週線背景色帶透明度遞增(`0.12–0.30`)且 `cash=0` 跳過;主內容包於唯一 `<main>`,鍵盤步進經 `#chartlive`(`aria-live="polite"`)播報不洗屏。
 
 ### Pine 的驗證分兩段,不要混為一談
 
@@ -1035,7 +1040,7 @@ M188 對照組比對選擇器字串而非那個宣告,均已補強)、
 偵測器,**而沒有任何測試載入過它。** 也就是沒人驗證過它報得出警 ——
 它一旦壞掉,症狀就是一切安靜,和系統健康時完全一樣。
 
-(今天它 `ops/src/health_check.py 目前 1402 行`、覆蓋率見下方量測指令。上面那段留著是因為那個**教訓**仍然成立,
+(今天它 `ops/src/health_check.py 目前 1426 行`、覆蓋率見下方量測指令。上面那段留著是因為那個**教訓**仍然成立,
 不是因為那個狀態還在。**帶日期的句子是歷史;不帶日期的句子會被當成現況**,
 而這份文件已經因此說過三次假話。)
 
