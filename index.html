@@ -1276,7 +1276,9 @@ function render(data,fetchedAt,fromCache){
   renderOdds(data);
 }
 
+let _loadReqId=0;
 async function load(force){
+  const id=++_loadReqId;
   const btn=$("refresh");btn.classList.add("spin");$("err").style.display="none";
   try{
     const [vtRaw, spRes, quote]=await Promise.all([
@@ -1288,22 +1290,26 @@ async function load(force){
       fetchT(VIX_TODAY_URL,force?{cache:"reload"}:{},6000)
         .then(r=>r.ok?r.json():null).catch(()=>null)
     ]);
+    if(id!==_loadReqId)return;
     const [vt,vlive]=withLiveVixRow(vtRaw,quote);
     const vliveAt=liveQuoteTime(quote,vlive!==null);
     const vixRows=parseCSV(vt);
     const data=compute(spRes.spArr,vixRows); data.src=spRes.src; data.altDef=!!spRes.altDef; data.vixLive=vlive; data.vixLiveAt=vliveAt;
-    const srcCheck=await crossCheckSP(spRes,vixRows,force); data.srcCheck=srcCheck;
+    const srcCheck=await crossCheckSP(spRes,vixRows,force);
+    if(id!==_loadReqId)return;
+    data.srcCheck=srcCheck;
     const at=Date.now();
     try{localStorage.setItem(LS,JSON.stringify({vt,vlive,vliveAt,spArr:spRes.spArr,src:spRes.src,altDef:!!spRes.altDef,srcCheck,at}));}catch(e){}
     render(data,at,false);
   }catch(e){
+    if(id!==_loadReqId)return;
     const o=readCache();
     const painted=o?paintFromCache(o):false;
     $("err").style.display="block";
     $("err").textContent=painted
       ? "目前離線或來源無回應 — 顯示上次抓到的資料。連線後按「更新」即可刷新。"
       : "無法抓取資料"+(getKey()?"(API key 可能錯誤或額度用盡,可清空 key 改用預設的本專案資料鏡像)":"")+"。請確認網路後重試。";
-  }finally{btn.classList.remove("spin");}
+  }finally{if(id===_loadReqId)btn.classList.remove("spin");}
 }
 
 function refreshAll(force){
