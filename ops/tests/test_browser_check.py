@@ -28,7 +28,8 @@ def _js_code(path: Path) -> str:
     """去掉 // 與 /* */ 註解的 JS。判準要對準程式做了什麼,不是說明文字裡出現過哪些字 ——
     註解裡寫著 `route.abort()` 而程式碼沒呼叫,掃整檔會照樣綠(Antigravity 2026-12-19 審查)。"""
     src = path.read_text(encoding="utf-8")
-    src = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+    # 區塊註解只認行首或空白後的 /*:字串 "**/*" 裡的 /* 不是註解(Antigravity 2026-12-19)
+    src = re.sub(r"(^|(?<=\s))/\*.*?\*/", "", src, flags=re.S | re.M)
     return re.sub(r"(?m)(^|[^:\"'])//.*$", r"\1", src)
 
 
