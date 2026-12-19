@@ -103,3 +103,50 @@ jobs:
               echo "⚠️ **index.html 改了但 sw.js 沒改** — 確認是否該 bump \`CACHE\` 版本號,否則已安裝的使用者可能吃到舊殼。" >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
+
+  # 真瀏覽器檢查(2026-12-19 加,使用者同意改 CI)。
+  #
+  # 上面那個 job 的 jsdom 沒有版面引擎:量不到水平溢出、算不出實際對比、不畫 Canvas。
+  # 2026-12 優化專案裡,#chartreadout 在 375px 被裁掉 15px、缺 <main> 地標,
+  # 都是 jsdom 全綠、要人開真瀏覽器才看得到的 bug。這個 job 把那兩種檢查變成每次都跑。
+  #
+  # 仍然【完全離線】:make_data.py 從 tests/fixtures/ 用正式的發布函式產資料,
+  # browser_check.mjs 攔下所有對外請求。理由同上面 L2 的開頭:資料源抽風不該讓 CI 變紅。
+  #
+  # 刻意分成獨立的 job,不併進 ci_checks.sh:Chromium 裝不起來是瀏覽器環境的事,
+  # 不該讓 L2 的邏輯檢查跟著不可信;canary 也不需要每次下載瀏覽器。
+  # 由 test_browser_check.py 釘住:兩步都要在、self-test 要在、都不准 continue-on-error。
+  browser:
+    name: 真瀏覽器 · 版面溢出 · 無障礙(axe)
+    runs-on: ubuntu-26.04 # 刻意不用 ubuntu-latest,理由見 ops/DEPENDENCIES.md
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ops/requirements-ci.lock
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ops/package-lock.json
+
+      - name: 安裝相依(與 L2 同一份鎖定檔)+ Chromium
+        run: |
+          python -m pip install --upgrade pip
+          pip install --require-hashes -r ops/requirements-ci.lock
+          npm ci --prefix ops
+          cd ops && npx playwright install --with-deps chromium
+
+      - name: 用凍結快照產生 PWA 會讀的資料
+        run: python ops/e2e/make_data.py "$RUNNER_TEMP/e2e"
+
+      - name: 手機 375 與桌機 1280 檢查
+        run: node ops/e2e/browser_check.mjs "$RUNNER_TEMP/e2e"
+
+      # 守衛自己也要會紅:故意塞低對比與溢出元素,檢查必須抓到,否則這一步失敗
+      - name: 檢查自己會不會紅(self-test)
+        run: node ops/e2e/browser_check.mjs "$RUNNER_TEMP/e2e" --self-test
