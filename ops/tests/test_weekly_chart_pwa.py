@@ -94,6 +94,7 @@ def test_weekly_failure_silently_falls_back_to_monthly_without_touching_core(
     assert ch["chartmode"] == "月頻檢視", f"[{scenario}] 退回月圖時標題旁必須標「月頻檢視」:{ch['chartmode']!r}"
     assert not ch["chartbarOn"], f"[{scenario}] 月頻退回時週線控制列不該顯示"
     assert not ch["chartreadoutOn"], f"[{scenario}] 月頻退回時週線十字線讀數列不該顯示"
+    assert ch["chartnavHidden"] is True, f"[{scenario}] 月頻退回時底部總覽軸必須收起來,不留空白"
     assert not ch["chartstaleOn"], f"[{scenario}] 沒有週線資料時不該亮「週線舊」警告"
     # 1-H: 月頻退回時 #chartnote 改為月圖文案,且保留「不改變上方的現金水位」語意
     assert "不改變上方的現金水位" in ch["chartnoteText"], f"[{scenario}] 月圖退回漏掉誠實度文案:{ch['chartnoteText']!r}"
@@ -664,7 +665,7 @@ def test_codex_section_4_1_lists_new_chart_ids() -> None:
     sec = text[text.index("### 4.1"):text.index("### 4.2")]
     for dom_id in (
         "chart", "chartpanel", "chartmode", "chartasof", "chartstale",
-        "chartbar", "chartvix", "chartreadout", "chartnote", "chartlive",
+        "chartbar", "chartvix", "chartreadout", "chartnote", "chartlive", "chartnav",
     ):
         assert dom_id in sec, f"CODEX.md §4.1 漏列了 DOM id: {dom_id}"
 
@@ -693,3 +694,61 @@ def test_readout_line_wraps_instead_of_hiding_the_cash_value() -> None:
         assert not hide.search(body), (
             f"讀數列不得橫向捲動/裁切:藏起來的正好是現金 % —— {sel} {{{body}}}"
         )
+
+
+# ==========================================================================
+# 2026-12-20 圖表重設計:漸層色帶、刻度過渡、底部總覽軸
+# ==========================================================================
+
+def test_weekly_mode_shows_the_navigator(ok_run: dict) -> None:
+    """有週線資料時底部總覽軸要出現(月頻退回時收起來由上面的退回測試釘住)。"""
+    assert ok_run["chart"]["chartnavHidden"] is False
+
+
+def test_scale_transition_lands_exactly_on_the_log_scale(interactions_run: dict) -> None:
+    """線性→對數的插值過渡跑完,曲線必須正好等於直接切到對數時的位置;
+    中途確實有中間態(否則「過渡」只是名目),而且結束後不留殘值。"""
+    inter = interactions_run["interactions"]
+    a = inter["afterAnimLog"]
+    assert a["midMix"] is not None and 0 < a["midMix"] < 1, f"過渡中沒有中間態:{a}"
+    assert a["mixAfter"] is None, f"過渡結束後混合比例沒有歸位:{a}"
+    assert len(a["ys"]) == 5 and a["ys"] == inter["afterAll"]["spLineLogYs"], (
+        f"過渡結束的位置與直接切對數不同:{a['ys']} vs {inter['afterAll']['spLineLogYs']}"
+    )
+
+
+def test_reduced_motion_switches_scale_without_animating(interactions_run: dict) -> None:
+    """偏好減少動態 → 直接切,不經過中間態。"""
+    inter = interactions_run["interactions"]
+    assert inter["reducedMixImmediately"] is None, f"減少動態時仍在插值:{inter['reducedMixImmediately']}"
+    assert inter["afterReducedLinearYs"] == inter["afterLinear"]["spLineLinearYs"]
+
+
+def test_navigator_pans_jumps_and_keeps_the_rest_in_sync(interactions_run: dict) -> None:
+    """總覽軸拖中間 = 平移(位移量對得上拖的距離)、點視窗外 = 視窗中心移過去;
+    兩者都要清掉區間鈕的選中狀態、把十字線夾回可視區,而且不寫 #chartlive(拖曳不洗屏)。"""
+    inter = interactions_run["interactions"]
+    b, p = inter["navBefore"], inter["navAfterPan"]
+    shift = p["start"] - b["start"]
+    assert abs(shift - p["expectedShift"]) < 1e-6, f"平移量不對:{shift} vs {p['expectedShift']}"
+    assert abs((p["end"] - p["start"]) - (b["end"] - b["start"])) < 1e-6, "平移不該改變區間長度"
+    assert p["range"] is None and "true" not in p["pressed"], f"拖過之後區間鈕仍顯示選中:{p}"
+    assert p["hoverInView"], "十字線沒有夾回可視區"
+    j = inter["navAfterJump"]
+    assert j["start"] < p["start"], f"點視窗外沒有把視窗移過去:{j} vs {p}"
+    assert inter["liveAfterNav"] == inter["liveBeforeNav"], "總覽軸操作不該寫入 aria-live"
+
+
+def test_page_keys_pan_the_view_by_half_a_page(interactions_run: dict) -> None:
+    """鍵盤對等:PageDown 把視窗往後平移半頁(總覽軸拖曳的鍵盤版本)。"""
+    k = interactions_run["interactions"]["navKeyboard"]
+    span = k["before"]["end"] - k["before"]["start"]
+    moved = k["after"]["start"] - k["before"]["start"]
+    assert moved > 0 and moved <= span / 2 + 1e-6, f"PageDown 沒有往後平移半頁:{k}"
+
+
+def test_navigator_hides_when_weekly_mode_falls_back_midway(interactions_run: dict) -> None:
+    """先在週線模式(總覽軸顯示中)再退回月圖 → 總覽軸必須收起來,不留一條空白帶。"""
+    f = interactions_run["interactions"]["afterFallback"]
+    assert f["navShownBefore"], f"前提不成立:退回前總覽軸沒有顯示:{f}"
+    assert f["navHidden"] is True and f["barOn"] is False, f"退回月圖後總覽軸或控制列還在:{f}"

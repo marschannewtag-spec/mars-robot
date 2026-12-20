@@ -238,23 +238,40 @@
   .chartbar{display:none;flex-wrap:wrap;justify-content:space-between;align-items:center;
     gap:var(--s2);margin:6px 0 8px}
   .chartbar.on{display:flex}
-  .cgrp{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-  .cpill{background:transparent;color:var(--muted);border:1px solid var(--line);
-    border-radius:999px;padding:4px 10px;min-height:28px;
+  /* 分段膠囊:每組一條軌道(比卡片更深的底 + 髮絲邊),選中的那顆浮起來(surf2 + teal 內框微光)。
+     軌道本身不可點,所以 hover/active 語彙仍只掛在 .cpill 上(test_pwa_layout 統一互動狀態)。 */
+  .cgrp{display:flex;flex-wrap:wrap;gap:2px;align-items:center;padding:3px;
+    background:var(--ink);border:1px solid var(--line);border-radius:999px}
+  .cpill{background:transparent;color:var(--muted);border:1px solid transparent;
+    border-radius:999px;padding:4px 11px;min-height:28px;
     font:600 var(--fz-note) var(--sans);font-variant-numeric:tabular-nums;
-    cursor:pointer;transition:.15s;white-space:nowrap}
+    cursor:pointer;transition:background .18s,border-color .18s,color .18s,box-shadow .18s,transform .1s;white-space:nowrap}
   .cpill:hover{border-color:var(--teal);color:var(--text)}
   .cpill:active{transform:scale(.97)}
   .cpill.on{background:var(--surf2);border-color:var(--teal);color:var(--teal)}
-  .chartreadout{display:none;margin-bottom:6px;padding:5px 9px;border-radius:var(--r-sm);
-    background:var(--surf2);border:1px solid var(--line);
+  /* 讀數列 = 一排數據膠片(日期 / S&P / VIX / 現金)。可換行、不裁切:
+     最後一段是現金 %,任何橫向捲動都會先藏掉它。 */
+  .chartreadout{display:none;margin-bottom:8px;
     font:500 var(--fz-note)/1.4 var(--sans);color:var(--muted);
     font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-  /* 窄螢幕會換行:讀數最後一段是「現金 %」,橫向捲動會把最重要的那段藏起來。預留兩行免得手指移動時版面跳動 */
-  @media (max-width:520px){.chartreadout{min-height:calc(2.8em + 12px)}}
-  .chartreadout.on{display:block}
-  .chartreadout .m{font-family:var(--mono);font-variant-numeric:tabular-nums;color:var(--text)}
-  .chartreadout .mc{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:700}
+  /* 窄螢幕會換行;預留兩行免得手指移動時版面跳動 */
+  @media (max-width:520px){.chartreadout{min-height:calc(2.8em + 14px)}}
+  .chartreadout.on{display:flex;flex-wrap:wrap;gap:5px 6px}
+  /* 膠片不加框(卡片裡不再套盒子),只用比卡片深一階的底 */
+  .chartreadout .chip{display:inline-block;padding:3px 8px;
+    border-radius:var(--r-sm);background:var(--ink)}
+  .chartreadout .chip .k{color:var(--muted)}
+  .chartreadout .m{font-family:var(--mono);font-variant-numeric:tabular-nums lining-nums;color:var(--text)}
+  .chartreadout .mc{font-family:var(--mono);font-variant-numeric:tabular-nums lining-nums;font-weight:700}
+  /* 底部總覽軸:全段縮影 + 可拖曳視窗。滑鼠與觸控用;鍵盤沿用主圖(方向鍵、Shift+方向鍵、PageUp/Down、+/−)。
+     touch-action:pan-y —— 手指上下滑仍是捲頁,只有橫拖才是拖視窗。 */
+  #chartnav{height:44px;margin-top:6px;cursor:grab;touch-action:pan-y;
+    background:var(--ink);border:1px solid var(--line)}
+  @media (max-width:560px){#chartnav{height:36px}}
+  @media (max-height:500px){#chartnav{height:28px}}
+  #chartnav:active{cursor:grabbing}
+  #chartnav[hidden]{display:none}
+  #chartnote.cn{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
   canvas{width:100%;height:340px;display:block;cursor:crosshair;touch-action:pan-y;border-radius:var(--r-sm)}
   @media(pointer:coarse){
@@ -529,8 +546,9 @@
   </div>
   <div class="chartreadout" id="chartreadout"></div>
   <div class="sr-only" id="chartlive" aria-live="polite"></div>
-  <canvas id="chart" tabindex="0" role="img" aria-label="現金水位歷史圖表" aria-describedby="chartnote" aria-keyshortcuts="ArrowLeft ArrowRight Home End + - Escape" width="720" height="340"></canvas>
-  <div class="note" id="chartnote" style="margin-top:7px">色柱是月頻引擎算出的歷史現金水位;圖表只供脈絡，不改變上方的現金水位。</div>
+  <canvas id="chart" tabindex="0" role="img" aria-label="現金水位歷史圖表" aria-describedby="chartnote" aria-keyshortcuts="ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight PageUp PageDown Home End + - Escape" width="720" height="340"></canvas>
+  <canvas id="chartnav" aria-hidden="true" hidden width="720" height="46"></canvas>
+  <div class="note cn" id="chartnote">色柱是月頻引擎算出的歷史現金水位;圖表只供脈絡，不改變上方的現金水位。</div>
 </div>
 
 <div class="block">
@@ -1525,6 +1543,11 @@ const WEEKLY_MIN_SPAN=12;
 // 週線背景色帶透明度隨現金水位線性遞增(0.12–0.30),讓小減碼(24%/30%)與全現金(90%/100%)一眼可辨
 const WEEKLY_BAND_ALPHA_MIN=0.12;
 const WEEKLY_BAND_ALPHA_MAX=0.30;
+// 色帶頂部實色指示帶高度(px)與漸層底端的透明度倍率:主體由上往下淡出,讀水位靠頂帶
+const WEEKLY_BAND_STRIP=3;
+const WEEKLY_BAND_FADE=0.45;
+// 浮動標籤用的等寬字(與 --mono 同一串;Canvas 讀不到 CSS 變數)
+const WEEKLY_MONO='"SF Mono",ui-monospace,"JetBrains Mono","Roboto Mono",Menlo,Consolas,monospace';
 // 週線圖 Canvas 色票集中定義,與 :root token 對帳(由 test_weekly_chart_pwa 驗證)
 const WEEKLY_COLORS={
   ink:"#0C0D0F",
@@ -1534,7 +1557,16 @@ const WEEKLY_COLORS={
   grid:"rgba(255,255,255,.10)",
   vixLine:"rgba(180,180,180,.78)",
   crossV:"rgba(255,255,255,.40)",
-  crossH:"rgba(255,255,255,.22)"
+  crossH:"rgba(255,255,255,.22)",
+  areaTop:"rgba(255,255,255,.06)",
+  areaBot:"rgba(255,255,255,0)",
+  lastLine:"rgba(255,255,255,.30)",
+  halo:"rgba(255,255,255,.16)",
+  tagBg:"#1E2024",
+  tagLine:"rgba(94,234,212,.55)",
+  navLine:"rgba(180,180,180,.70)",
+  navDim:"rgba(12,13,15,.62)",
+  navFrame:"rgba(94,234,212,.80)"
 };
 const CHART_NOTE_WEEKLY="背景色塊是月頻引擎算出的現金水位;週線價格只是脈絡，不改變上方的現金水位。";
 const CHART_NOTE_MONTHLY="色柱是月頻引擎算出的歷史現金水位;圖表只供脈絡，不改變上方的現金水位。";
@@ -1607,6 +1639,12 @@ function weeklyBandAlpha(cash){
 function weeklyBandColor(cash){
   if(!(cash>0))return null;
   return riskColor(cash).replace("rgb(","rgba(").replace(")",","+weeklyBandAlpha(cash)+")");
+}
+
+// 色帶漸層的底端:同一個顏色,透明度只剩頂端的 WEEKLY_BAND_FADE 倍
+function weeklyBandFade(cash){
+  if(!(cash>0))return null;
+  return riskColor(cash).replace("rgb(","rgba(").replace(")",","+(+(weeklyBandAlpha(cash)*WEEKLY_BAND_FADE).toFixed(3))+")");
 }
 
 function weeklyReadoutParts(row,mMap){
@@ -1734,12 +1772,15 @@ function renderWeeklyReadout(idx){
   if(clamped===st.lastReadoutIdx&&st.data===st.lastReadoutData)return;
   st.lastReadoutIdx=clamped; st.lastReadoutData=st.data;
   const p=weeklyReadoutParts(st.data.rows[clamped],st.data.mMap);
+  // 每一片自己帶著「標籤 數字」,所以換行時不會把數字和它的名字拆開;
+  // 片與片之間不放分隔字,純文字讀起來仍是「S&P 7,301」「現金 30%(趨勢腿)」。
   const cashHtml=p.hasMonthly
     ? '<span class="mc" style="color:'+p.color+'">'+p.cashPct+'%</span>'+esc(p.legLabel)
     : '<span style="color:var(--faint)">缺資料</span>';
-  el.innerHTML='<span class="m">'+esc(p.date)+'</span> · S&amp;P <span class="m">'+esc(p.spStr)
-    +'</span> · VIX <span class="m">'+esc(p.vcStr)+'</span>(週高 <span class="m">'+esc(p.vhStr)
-    +'</span>) · 現金 '+cashHtml;
+  el.innerHTML='<span class="chip"><span class="m">'+esc(p.date)+'</span></span>'
+    +'<span class="chip"><span class="k">S&amp;P</span> <span class="m">'+esc(p.spStr)+'</span></span>'
+    +'<span class="chip"><span class="k">VIX</span> <span class="m">'+esc(p.vcStr)+'</span>(週高 <span class="m">'+esc(p.vhStr)+'</span>)</span>'
+    +'<span class="chip"><span class="k">現金</span> '+cashHtml+'</span>';
 }
 
 function updateWeeklyAria(){
@@ -1762,7 +1803,7 @@ function scheduleWeeklyDraw(){
   if(!st.data)return;
   if(st.rafId)return;
   const raf=window.requestAnimationFrame||(cb=>setTimeout(cb,16));
-  st.rafId=raf(()=>{st.rafId=0;drawWeeklyChart();});
+  st.rafId=raf(()=>{st.rafId=0;drawWeeklyChart();drawWeeklyNav();});
 }
 
 function weeklyPlotBox(cv,st,rect){
@@ -1770,6 +1811,20 @@ function weeklyPlotBox(cv,st,rect){
   const r=rect||cv.getBoundingClientRect();
   const w=r.width||cv.clientWidth||1;
   return {padL,padR,iw:Math.max(1,w-padL-padR),left:r.left||0};
+}
+
+// 圓角膠囊路徑(價格/日期標籤用)。只用 arcTo,不用 roundRect —— 舊版 Safari 沒有 roundRect。
+function wkPill(ctx,x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+}
+
+// 線性↔對數過渡中的混合比例(0 = 線性、1 = 對數);沒有在過渡時直接看 st.scale。
+function weeklyScaleMix(st){
+  return typeof st.scaleMix==="number"?st.scaleMix:(st.scale==="log"?1:0);
 }
 
 function drawWeeklyChart(){
@@ -1790,7 +1845,7 @@ function drawWeeklyChart(){
 
   const rows=st.data.rows, mMap=st.data.mMap, len=rows.length;
   const box=weeklyPlotBox(cv,st,{left:0,width:W});
-  const pad={l:box.padL,r:box.padR,t:10,b:22};
+  const pad={l:box.padL,r:box.padR,t:12,b:22};
   const iw=box.iw, ih=Math.max(1,H-pad.t-pad.b);
   const span=st.end-st.start;
   const xOf=idx=>(len<=1||span<=0)?(pad.l+iw/2):(pad.l+iw*(idx-st.start)/span);
@@ -1803,46 +1858,59 @@ function drawWeeklyChart(){
     if(sp>spMax)spMax=sp;
     if(vc>vMax)vMax=vc;
   }
-  const isLog=st.scale==="log";
-  let yMin=isLog?Math.log(spMin):spMin;
-  let yMax=isLog?Math.log(spMax):spMax;
-  if(yMax<=yMin){
-    const d=isLog?0.1:Math.max(1,spMin*0.05);
-    yMin-=d; yMax+=d;
-  }else{
-    const d=(yMax-yMin)*0.05;
-    yMin-=d; yMax+=d;
-  }
-  const yOf=sp=>{
-    const v=isLog?Math.log(sp):sp;
-    return pad.t+ih*(1-(v-yMin)/(yMax-yMin||1));
+  // 兩種刻度各自算出上下界(上下各留 5%),過渡時在「正規化高度」上插值 ——
+  // 不在價格上插值,否則中途的刻度沒有意義。
+  const padRange=(lo,hi,isLog)=>{
+    if(hi<=lo){const d=isLog?0.1:Math.max(1,lo*0.05);return [lo-d,hi+d];}
+    const d=(hi-lo)*0.05; return [lo-d,hi+d];
   };
+  const lin=padRange(spMin,spMax,false), lg=padRange(Math.log(spMin),Math.log(spMax),true);
+  const mix=weeklyScaleMix(st);
+  const norm=sp=>{
+    const a=(sp-lin[0])/((lin[1]-lin[0])||1);
+    if(mix<=0)return a;
+    const b=(Math.log(sp)-lg[0])/((lg[1]-lg[0])||1);
+    return mix>=1?b:a+(b-a)*mix;
+  };
+  const yOf=sp=>pad.t+ih*(1-norm(sp));
 
-  // 1) 每個月垂直背景色帶(cash=0 不畫;顏色 = riskColor(月現金水位),透明度隨水位遞增 0.12–0.30)
+  // 1) 月現金色帶:主體是由上往下淡出的漸層(頂端 = weeklyBandColor,透明度隨水位 0.12–0.30),
+  //    頂部一條 WEEKLY_BAND_STRIP px 的實色帶(riskColor 原色)負責讓人一眼讀出水位。
+  //    相鄰而水位相同的月份併成一段,免得月界出現細縫。cash=0 不畫。
   const bStart=Math.max(0,i0-1), bEnd=Math.min(len-1,i1+1);
   ctx.save();
   ctx.beginPath(); ctx.rect(pad.l,pad.t,iw,ih); ctx.clip();
   let runS=bStart;
   while(runS<=bEnd){
-    const curYM=rows[runS][0].slice(0,7);
+    const m0=mMap[rows[runS][0].slice(0,7)];
+    const c0=m0?m0.cash:null;
     let runE=runS;
-    while(runE+1<=bEnd&&rows[runE+1][0].slice(0,7)===curYM) runE++;
-    const m=mMap[curYM];
-    const col=m?weeklyBandColor(m.cash):null;
-    if(col){
+    while(runE+1<=bEnd){
+      const mn=mMap[rows[runE+1][0].slice(0,7)];
+      if((mn?mn.cash:null)!==c0)break;
+      runE++;
+    }
+    const top=c0===null?null:weeklyBandColor(c0);
+    if(top){
       const half=len<=1?iw/2:Math.max(2,iw/Math.max(1,span)/2);
       const rawL=runS>0?(xOf(runS-1)+xOf(runS))/2:(xOf(runS)-half);
       const rawR=runE<len-1?(xOf(runE)+xOf(runE+1))/2:(xOf(runE)+half);
       const xL=Math.max(pad.l,rawL), xR=Math.min(W-pad.r,rawR);
-      if(xR>xL){ctx.fillStyle=col;ctx.fillRect(xL,pad.t,xR-xL,ih);}
+      if(xR>xL){
+        const g=ctx.createLinearGradient(0,pad.t,0,pad.t+ih);
+        g.addColorStop(0,top); g.addColorStop(1,weeklyBandFade(c0));
+        ctx.fillStyle=g; ctx.fillRect(xL,pad.t,xR-xL,ih);
+        ctx.fillStyle=riskColor(c0); ctx.fillRect(xL,pad.t,xR-xL,WEEKLY_BAND_STRIP);
+      }
     }
     runS=runE+1;
   }
   ctx.restore();
 
-  // 2) S&P 參考格線
-  const loPrice=isLog?Math.exp(yMin):Math.max(0,yMin);
-  const hiPrice=isLog?Math.exp(yMax):yMax;
+  // 2) S&P 參考格線(刻度跟著「目標」刻度走;過渡中位置照混合後的 yOf)
+  const isLogTarget=st.scale==="log";
+  const loPrice=isLogTarget?Math.exp(lg[0]):Math.max(0,lin[0]);
+  const hiPrice=isLogTarget?Math.exp(lg[1]):lin[1];
   const ticks=nicePriceTicks(loPrice,hiPrice,st.scale);
   ctx.strokeStyle=WEEKLY_COLORS.grid; ctx.lineWidth=1;
   for(let j=0;j<ticks.length;j++){
@@ -1851,7 +1919,30 @@ function drawWeeklyChart(){
     ctx.beginPath(); ctx.moveTo(pad.l,gy); ctx.lineTo(W-pad.r,gy); ctx.stroke();
   }
 
-  // 3) 可選 VIX 週收盤副軸(預設關)
+  // 3) S&P 週收盤主線(--text, 2px)與線下面積漸層。主線必須是第一條 --text 色的 stroke(橋接器靠它讀 y)
+  ctx.save();
+  ctx.beginPath(); ctx.rect(pad.l,pad.t,iw,ih); ctx.clip();
+  if(len>1){
+    const ag=ctx.createLinearGradient(0,pad.t,0,pad.t+ih);
+    ag.addColorStop(0,WEEKLY_COLORS.areaTop); ag.addColorStop(1,WEEKLY_COLORS.areaBot);
+    ctx.beginPath();
+    for(let i=bStart;i<=bEnd;i++){
+      const sx=xOf(i), sy=yOf(rows[i][1]);
+      if(i===bStart) ctx.moveTo(sx,sy); else ctx.lineTo(sx,sy);
+    }
+    ctx.lineTo(xOf(bEnd),pad.t+ih); ctx.lineTo(xOf(bStart),pad.t+ih); ctx.closePath();
+    ctx.fillStyle=ag; ctx.fill();
+  }
+  ctx.strokeStyle=WEEKLY_COLORS.text; ctx.lineWidth=2; ctx.lineJoin="round"; ctx.lineCap="round";
+  ctx.beginPath();
+  for(let i=bStart;i<=bEnd;i++){
+    const sx=xOf(i), sy=yOf(rows[i][1]);
+    if(i===bStart) ctx.moveTo(sx,sy); else ctx.lineTo(sx,sy);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  // 4) 可選 VIX 週收盤副軸(預設關)
   let vyOf=null;
   if(st.showVix){
     const vTop=Math.max(30,Math.ceil(vMax/10)*10);
@@ -1877,25 +1968,32 @@ function drawWeeklyChart(){
     }
   }
 
-  // 4) S&P 週收盤主線(--text, 1.75px)
-  ctx.save();
-  ctx.beginPath(); ctx.rect(pad.l,pad.t,iw,ih); ctx.clip();
-  ctx.strokeStyle=WEEKLY_COLORS.text; ctx.lineWidth=1.75; ctx.lineJoin="round"; ctx.lineCap="round";
-  ctx.beginPath();
-  for(let i=bStart;i<=bEnd;i++){
-    const sx=xOf(i), sy=yOf(rows[i][1]);
-    if(i===bStart) ctx.moveTo(sx,sy); else ctx.lineTo(sx,sy);
-  }
-  ctx.stroke();
-  if(len===1){
+  // 5) 最新收盤錨點:淡光暈 + 實心點 + 水平虛線,價格標籤放在左側價格軸上(交易終端慣例)
+  const li=len-1, lastX=xOf(li), lastY=yOf(rows[li][1]);
+  const lastVisible=lastX>=pad.l-0.5&&lastX<=W-pad.r+0.5;
+  if(lastVisible&&len>1){
+    ctx.save();
+    ctx.setLineDash([2,4]); ctx.strokeStyle=WEEKLY_COLORS.lastLine; ctx.lineWidth=1;
+    const ly=Math.round(lastY)+0.5;
+    ctx.beginPath(); ctx.moveTo(pad.l,ly); ctx.lineTo(W-pad.r,ly); ctx.stroke();
+    ctx.setLineDash([]);
+    if(!st.crosshairOn){
+      ctx.fillStyle=WEEKLY_COLORS.halo;
+      ctx.beginPath(); ctx.arc(lastX,lastY,7,0,Math.PI*2); ctx.fill();
+    }
+    ctx.fillStyle=WEEKLY_COLORS.text; ctx.strokeStyle=WEEKLY_COLORS.ink; ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.arc(lastX,lastY,3.5,0,Math.PI*2); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }else if(len===1){
     ctx.fillStyle=WEEKLY_COLORS.text;
     ctx.beginPath(); ctx.arc(xOf(0),yOf(rows[0][1]),3.5,0,Math.PI*2); ctx.fill();
   }
-  ctx.restore();
 
-  // 5) 十字線與焦點圓點
-  if(st.crosshairOn&&st.hoverIdx>=0&&st.hoverIdx<len){
-    const cx=xOf(st.hoverIdx), cy=yOf(rows[st.hoverIdx][1]);
+  // 6) 十字線與焦點圓點
+  const crossOn=st.crosshairOn&&st.hoverIdx>=0&&st.hoverIdx<len;
+  let cx=NaN, cy=NaN;
+  if(crossOn){
+    cx=xOf(st.hoverIdx); cy=yOf(rows[st.hoverIdx][1]);
     if(cx>=pad.l&&cx<=W-pad.r){
       ctx.save();
       ctx.setLineDash([3,3]);
@@ -1911,38 +2009,184 @@ function drawWeeklyChart(){
         ctx.beginPath(); ctx.arc(cx,vyOf(rows[st.hoverIdx][2]),3,0,Math.PI*2); ctx.fill();
       }
       ctx.restore();
-    }
+    }else{cx=NaN; cy=NaN;}
   }
 
-  // 6) Y 軸刻度字(畫在資料之後,不被遮住)
-  ctx.fillStyle=WEEKLY_COLORS.faint; ctx.font="11px Inter,system-ui,sans-serif";
+  // 7) 價格軸標籤:先決定兩個浮動標籤(最新價、十字線價)的位置,與它們太近的刻度字讓位
+  const tagH=17, tags=[];
+  if(lastVisible&&len>1&&lastY>=pad.t&&lastY<=pad.t+ih) tags.push({y:lastY,txt:fmtPrice(rows[li][1]),kind:"last"});
+  if(isFinite(cy)&&cy>=pad.t&&cy<=pad.t+ih){
+    if(tags.length&&Math.abs(tags[0].y-cy)<tagH) tags.length=0;   // 十字線價優先,不疊兩張
+    tags.push({y:cy,txt:fmtPrice(rows[st.hoverIdx][1]),kind:"cross"});
+  }
+  ctx.font="11px Inter,system-ui,sans-serif";
   ctx.textAlign="right"; ctx.textBaseline="middle";
+  ctx.fillStyle=WEEKLY_COLORS.faint;
   for(let j=0;j<ticks.length;j++){
     const gy=Math.round(yOf(ticks[j]))+0.5;
     if(gy<pad.t+4||gy>pad.t+ih-4)continue;
+    if(tags.some(t=>Math.abs(t.y-gy)<tagH-2))continue;
     ctx.fillText(fmtPrice(ticks[j]),pad.l-7,gy);
+  }
+  ctx.font="600 11px "+WEEKLY_MONO;
+  for(const t of tags){
+    const ty=Math.max(pad.t+tagH/2,Math.min(pad.t+ih-tagH/2,t.y));
+    const tw=Math.min(pad.l-3,Math.ceil(ctx.measureText(t.txt).width)+10);
+    wkPill(ctx,pad.l-3-tw,ty-tagH/2,tw,tagH,4);
+    ctx.fillStyle=t.kind==="last"?WEEKLY_COLORS.text:WEEKLY_COLORS.tagBg; ctx.fill();
+    if(t.kind==="cross"){ctx.strokeStyle=WEEKLY_COLORS.tagLine; ctx.lineWidth=1; ctx.stroke();}
+    ctx.fillStyle=t.kind==="last"?WEEKLY_COLORS.ink:WEEKLY_COLORS.text;
+    ctx.textAlign="center"; ctx.fillText(t.txt,pad.l-3-tw/2,ty+0.5);
   }
   ctx.textBaseline="alphabetic";
 
-  // 7) X 軸時間刻度(依縮放自適應,避免重疊)
-  ctx.fillStyle=WEEKLY_COLORS.faint; ctx.font="11px Inter,system-ui,sans-serif"; ctx.textAlign="center";
+  // 8) X 軸時間刻度(依縮放自適應,避免重疊);十字線開著時,日期標籤浮在軸上,附近刻度讓位
   const showYm=span<110;
-  let lastLabel="", lastX=-1e9;
+  let dateTag=null;
+  if(isFinite(cx)){
+    ctx.font="600 11px "+WEEKLY_MONO;
+    const txt=rows[st.hoverIdx][0];
+    const tw=Math.ceil(ctx.measureText(txt).width)+12;
+    const tx=Math.max(pad.l,Math.min(W-pad.r-tw,cx-tw/2));
+    dateTag={x0:tx,x1:tx+tw,txt};
+  }
+  ctx.fillStyle=WEEKLY_COLORS.faint; ctx.font="11px Inter,system-ui,sans-serif"; ctx.textAlign="center";
+  let lastLabel="", lastLX=-1e9;
   for(let i=i0;i<=i1;i++){
     const lbl=showYm?rows[i][0].slice(0,7):rows[i][0].slice(0,4);
     if(lbl===lastLabel)continue;
     const lx=xOf(i);
     if(lx<pad.l+18||lx>W-pad.r-18)continue;
-    if(lx-lastX<54)continue;
-    lastLabel=lbl; lastX=lx;
+    if(lx-lastLX<54)continue;
+    lastLabel=lbl; lastLX=lx;
+    if(dateTag&&lx>dateTag.x0-28&&lx<dateTag.x1+28)continue;
     ctx.fillText(lbl,lx,H-6);
   }
+  if(dateTag){
+    ctx.font="600 11px "+WEEKLY_MONO;
+    wkPill(ctx,dateTag.x0,H-tagH-2,dateTag.x1-dateTag.x0,tagH,4);
+    ctx.fillStyle=WEEKLY_COLORS.tagBg; ctx.fill();
+    ctx.strokeStyle=WEEKLY_COLORS.tagLine; ctx.lineWidth=1; ctx.stroke();
+    ctx.fillStyle=WEEKLY_COLORS.text; ctx.textAlign="center"; ctx.textBaseline="middle";
+    ctx.fillText(dateTag.txt,(dateTag.x0+dateTag.x1)/2,H-2-tagH/2+0.5);
+    ctx.textBaseline="alphabetic";
+  }
+}
+
+// ---- 底部總覽軸(#chartnav)-------------------------------------------------
+// 全段縮影(對數刻度,1990 到今天跨 20 倍,線性會把前十年壓成一條線)+ 每月現金頂帶 + 目前視窗。
+// 拖視窗中間 = 平移;拖兩側把手 = 改區間;點視窗外 = 視窗移過去。鍵盤使用者用主圖的方向鍵與 +/−,
+// 所以這張畫布 aria-hidden,不搶焦點。
+function weeklyNavGeom(nv){
+  const st=wkState(), len=st.data?st.data.rows.length:0;
+  const W=nv.clientWidth||1, H=nv.clientHeight||46;
+  const pad={l:6,r:6,t:7,b:5};
+  const iw=Math.max(1,W-pad.l-pad.r);
+  const xOf=i=>len<=1?pad.l+iw/2:pad.l+iw*i/(len-1);
+  const idxOf=x=>len<=1?0:Math.max(0,Math.min(len-1,(x-pad.l)/iw*(len-1)));
+  return {W,H,pad,iw,xOf,idxOf,len};
+}
+
+function drawWeeklyNav(){
+  const st=wkState(), nv=$("chartnav");
+  if(!nv||nv.hidden||!st.data||!st.data.rows.length)return;
+  const g=weeklyNavGeom(nv);
+  if(g.W<=1)return;
+  const dpr=window.devicePixelRatio||1;
+  const pw=Math.round(g.W*dpr), ph=Math.round(g.H*dpr);
+  if(nv.width!==pw||nv.height!==ph){nv.width=pw; nv.height=ph;}
+  const ctx=nv.getContext("2d"); if(!ctx)return;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,g.W,g.H);
+  const rows=st.data.rows, mMap=st.data.mMap, len=g.len;
+  const top=g.pad.t, bot=g.H-g.pad.b, ih=Math.max(1,bot-top);
+
+  // 每月現金頂帶(3px,原色)
+  let runS=0;
+  while(runS<len){
+    const m0=mMap[rows[runS][0].slice(0,7)], c0=m0?m0.cash:null;
+    let runE=runS;
+    while(runE+1<len){const mn=mMap[rows[runE+1][0].slice(0,7)]; if((mn?mn.cash:null)!==c0)break; runE++;}
+    if(c0!==null&&c0>0){
+      const xL=runS>0?(g.xOf(runS-1)+g.xOf(runS))/2:g.pad.l;
+      const xR=runE<len-1?(g.xOf(runE)+g.xOf(runE+1))/2:g.W-g.pad.r;
+      ctx.fillStyle=riskColor(c0); ctx.fillRect(xL,1,Math.max(1,xR-xL),3);
+    }
+    runS=runE+1;
+  }
+
+  // 全段縮影(對數)
+  let lo=Infinity, hi=-Infinity;
+  for(let i=0;i<len;i++){const v=Math.log(rows[i][1]); if(v<lo)lo=v; if(v>hi)hi=v;}
+  if(!(hi>lo)){lo-=0.1; hi+=0.1;}
+  const yOf=sp=>top+ih*(1-(Math.log(sp)-lo)/(hi-lo));
+  ctx.beginPath();
+  for(let i=0;i<len;i++){const x=g.xOf(i), y=yOf(rows[i][1]); if(i===0)ctx.moveTo(x,y); else ctx.lineTo(x,y);}
+  ctx.strokeStyle=WEEKLY_COLORS.navLine; ctx.lineWidth=1.25; ctx.lineJoin="round"; ctx.stroke();
+
+  // 視窗:外面壓暗,視窗本身描邊 + 兩側把手
+  let x0=g.xOf(st.start), x1=g.xOf(st.end);
+  if(x1-x0<8){const c=(x0+x1)/2; x0=c-4; x1=c+4;}   // 12 週在手機上不到 2px,框至少畫 8px 才看得見
+  ctx.fillStyle=WEEKLY_COLORS.navDim;
+  ctx.beginPath(); ctx.rect(0,0,Math.max(0,x0),g.H); ctx.rect(x1,0,Math.max(0,g.W-x1),g.H); ctx.fill();
+  wkPill(ctx,x0,0.5,Math.max(2,x1-x0),g.H-1,5);
+  ctx.strokeStyle=WEEKLY_COLORS.navFrame; ctx.lineWidth=1.25; ctx.stroke();
+  ctx.fillStyle=WEEKLY_COLORS.navFrame;
+  for(const hx of [x0,x1]){wkPill(ctx,hx-2,g.H/2-8,4,16,2); ctx.fill();}
+}
+
+function bindWeeklyNav(){
+  const nv=$("chartnav"); if(!nv)return;
+  const st=wkState();
+  let drag=null;
+  const grab=window.matchMedia&&window.matchMedia("(pointer:coarse)").matches?14:8;
+  const apply=(s,e)=>{
+    const b=clampWeeklyView(s,e,st.data.rows.length);
+    st.start=b[0]; st.end=b[1];
+    if(st.range!==null){st.range=null;syncWeeklyControls();}
+    syncCrosshairToView();
+    updateWeeklyAria();
+    scheduleWeeklyDraw();
+  };
+  nv.addEventListener("pointerdown",e=>{
+    if(!isWeeklyActive()||e.button>0)return;
+    const r=nv.getBoundingClientRect(), g=weeklyNavGeom(nv);
+    const x=e.clientX-r.left, x0=g.xOf(st.start), x1=g.xOf(st.end);
+    let kind;
+    // 視窗窄到兩側把手的熱區會重疊時,不給改區間(改用區間鈕或雙指縮放),整段都當平移 ——
+    // 否則手指按下去永遠只會抓到某一邊把手,平移做不到
+    const narrow=x1-x0<grab*2+8;
+    if(narrow&&x>=x0-grab&&x<=x1+grab) kind="pan";
+    else if(Math.abs(x-x0)<=grab) kind="l";
+    else if(Math.abs(x-x1)<=grab) kind="r";
+    else if(x>x0&&x<x1) kind="pan";
+    else{
+      // 點在視窗外:視窗中心移到那裡,接著可以直接拖
+      const span=st.end-st.start, c=g.idxOf(x);
+      apply(c-span/2,c+span/2); kind="pan";
+    }
+    drag={kind,x0:x,start0:st.start,end0:st.end,rect:r};
+    if(nv.setPointerCapture) nv.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  nv.addEventListener("pointermove",e=>{
+    if(!drag||!isWeeklyActive())return;
+    const g=weeklyNavGeom(nv), len=st.data.rows.length;
+    const d=(e.clientX-drag.rect.left-drag.x0)/g.iw*(len-1);
+    const minSpan=Math.min(len-1,WEEKLY_MIN_SPAN);
+    if(drag.kind==="pan") apply(drag.start0+d,drag.end0+d);
+    else if(drag.kind==="l") apply(Math.min(drag.start0+d,drag.end0-minSpan),drag.end0);
+    else apply(drag.start0,Math.max(drag.end0+d,drag.start0+minSpan));
+  });
+  const end=()=>{drag=null;};
+  nv.addEventListener("pointerup",end);
+  nv.addEventListener("pointercancel",end);
 }
 
 function setWeeklyRange(rangeKey,opts){
   const st=wkState(); if(!st.data)return;
   st.range=rangeKey;
-  if(rangeKey==="all"&&opts&&opts.autoLog) st.scale="log";
+  if(rangeKey==="all"&&opts&&opts.autoLog){st.scale="log"; st.scaleAnim=(st.scaleAnim||0)+1; st.scaleMix=null;}
   const b=weeklyRangeBounds(st.data.rows,rangeKey);
   st.start=b[0]; st.end=b[1];
   st.crosshairOn=false;
@@ -1955,10 +2199,26 @@ function setWeeklyRange(rangeKey,opts){
 
 function setWeeklyScale(scaleKey){
   const st=wkState(); if(!st.data)return;
+  const from=weeklyScaleMix(st);
   st.scale=scaleKey==="log"?"log":"linear";
+  const target=st.scale==="log"?1:0;
   syncWeeklyControls();
   updateWeeklyAria();
-  scheduleWeeklyDraw();
+  // 線性↔對數 220ms 插值過渡。偏好減少動態、沒有 matchMedia 或 performance.now 的環境直接切。
+  st.scaleAnim=(st.scaleAnim||0)+1;
+  const id=st.scaleAnim;
+  const mm=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)");
+  const canAnimate=!!(window.matchMedia&&mm&&!mm.matches&&window.performance&&performance.now&&window.requestAnimationFrame);
+  if(!canAnimate||from===target){st.scaleMix=null; scheduleWeeklyDraw(); return;}
+  const t0=performance.now(), dur=220;
+  const step=()=>{
+    if(id!==st.scaleAnim||!st.data)return;
+    const k=Math.min(1,(performance.now()-t0)/dur), e=1-Math.pow(1-k,3);
+    st.scaleMix=k>=1?null:from+(target-from)*e;
+    drawWeeklyChart();
+    if(k<1) window.requestAnimationFrame(step);
+  };
+  window.requestAnimationFrame(step);
 }
 
 function toggleWeeklyVix(){
@@ -2047,6 +2307,7 @@ function bindWeeklyEvents(){
     });
   }
   if($("chartvix")) $("chartvix").addEventListener("click",toggleWeeklyVix);
+  bindWeeklyNav();
   if(!cv)return;
 
   cv.addEventListener("mousedown",e=>{
@@ -2190,8 +2451,17 @@ function bindWeeklyEvents(){
 
   cv.addEventListener("keydown",e=>{
     if(!isWeeklyActive())return;
-    if(e.key==="ArrowLeft"){e.preventDefault();stepWeeklyCrosshair(-1);}
-    else if(e.key==="ArrowRight"){e.preventDefault();stepWeeklyCrosshair(1);}
+    if(e.key==="ArrowLeft"){e.preventDefault();stepWeeklyCrosshair(e.shiftKey?-52:-1);}
+    else if(e.key==="ArrowRight"){e.preventDefault();stepWeeklyCrosshair(e.shiftKey?52:1);}
+    else if(e.key==="PageUp"||e.key==="PageDown"){
+      // 視窗整段平移半頁(總覽軸拖曳的鍵盤對等);十字線跟著夾回可視區
+      e.preventDefault();
+      const half=(st.end-st.start)/2*(e.key==="PageUp"?-1:1);
+      const b=clampWeeklyView(st.start+half,st.end+half,st.data.rows.length);
+      st.start=b[0]; st.end=b[1];
+      if(st.range!==null){st.range=null;syncWeeklyControls();}
+      syncCrosshairToView(); updateWeeklyAria(); scheduleWeeklyDraw();
+    }
     else if(e.key==="Home"){e.preventDefault();stepWeeklyCrosshair(-st.data.rows.length);}
     else if(e.key==="End"){e.preventDefault();stepWeeklyCrosshair(st.data.rows.length);}
     else if(e.key==="+"||e.key==="="){e.preventDefault();zoomWeekly(1/1.25,0.5);}
@@ -2211,6 +2481,7 @@ function initWeeklyChart(parsed){
   if($("chartmode")) $("chartmode").textContent="";
   if($("chartbar")) $("chartbar").classList.add("on");
   if($("chartreadout")) $("chartreadout").classList.add("on");
+  if($("chartnav")) $("chartnav").hidden=false;
   if($("chartnote")) $("chartnote").textContent=CHART_NOTE_WEEKLY;
   updateChartFreshness();
   if(hadData&&st.range===null){
@@ -2236,6 +2507,7 @@ function fallbackMonthlyChart(){
   if($("chartbar")) $("chartbar").classList.remove("on");
   if($("chartreadout")){$("chartreadout").classList.remove("on");$("chartreadout").textContent="";}
   if($("chartlive")) $("chartlive").textContent="";
+  if($("chartnav")) $("chartnav").hidden=true;
   if($("chartstale")){$("chartstale").classList.remove("on");$("chartstale").textContent="";}
   if($("chartnote")) $("chartnote").textContent=CHART_NOTE_MONTHLY;
   drawChart();

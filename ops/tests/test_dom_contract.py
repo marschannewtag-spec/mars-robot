@@ -105,6 +105,7 @@ def test_core_readout_ids_are_present(defined_ids: list[str]) -> None:
         "chartreadout", # 圖上方固定十字線讀數列
         "chartlive",  # 週線鍵盤操作無障礙播報區
         "chartnote",  # 誠實度說明列
+        "chartnav",   # 底部總覽軸(全段縮影 + 可拖曳視窗)
         "defnote",    # 價格定義退回的警示列
         "lagnote",    # 資料落後的警示列
         "opsnote",    # 心跳指示器

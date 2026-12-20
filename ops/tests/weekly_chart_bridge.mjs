@@ -305,10 +305,20 @@ function createRecorder() {
     moveTo(x, y) { check(x, y); curPath.push([x, y]); },
     lineTo(x, y) { check(x, y); curPath.push([x, y]); },
     arc(x, y, r, s, e) { check(x, y, r, s, e); },
+    arcTo(x1, y1, x2, y2, r) { check(x1, y1, x2, y2, r); },
+    closePath() {},
+    measureText(t) { return { width: String(t).length * 6.6 }; },
+    // 漸層:記下色標,讓「色帶顏色來自月現金水位」可以對準頂端色標檢查,而不是對準一個 [object] 字串
+    createLinearGradient(x0, y0, x1, y1) {
+      check(x0, y0, x1, y1);
+      const g = { y0, y1, stops: [], addColorStop(o, c) { g.stops.push({ o, c: String(c) }); }, toString() { return "gradient(" + g.stops.map((s) => s.c).join("|") + ")"; } };
+      return g;
+    },
     setLineDash(arr) { dash = Array.isArray(arr) ? arr.slice() : []; },
     fillRect(x, y, w, h) {
       check(x, y, w, h);
-      log.fillRects.push({ x, y, w, h, fillStyle: String(ctx.fillStyle) });
+      const fs = ctx.fillStyle;
+      log.fillRects.push({ x, y, w, h, fillStyle: String(fs), stops: fs && fs.stops ? fs.stops.slice() : null, gy0: fs && fs.stops ? fs.y0 : null, gy1: fs && fs.stops ? fs.y1 : null });
     },
     stroke() {
       log.strokes.push({
@@ -344,8 +354,11 @@ const dom = new JSDOM(readFileSync(htmlPath, "utf8"), {
       configurable: true,
     });
     const origGetCtx = window.HTMLCanvasElement.prototype.getContext;
+    // 主圖 #chart 用受檢的 recorder;其他畫布(底部總覽軸 #chartnav)給一份獨立的,
+    // 免得它的 clearRect 把主圖的繪圖紀錄清掉、它的填色混進色帶檢查
+    const otherRec = createRecorder();
     window.HTMLCanvasElement.prototype.getContext = function (type) {
-      if (type === "2d") return rec.ctx;
+      if (type === "2d") return this.id === "chart" ? rec.ctx : otherRec.ctx;
       return origGetCtx ? origGetCtx.call(this, type) : null;
     };
     Object.defineProperty(window.HTMLCanvasElement.prototype, "clientWidth", {
@@ -425,6 +438,7 @@ function chartSnapshot() {
     chartstaleText: text("chartstale"),
     chartbarOn: el("chartbar").classList.contains("on"),
     chartreadoutOn: el("chartreadout").classList.contains("on"),
+    chartnavHidden: el("chartnav") ? el("chartnav").hidden : null,
     chartreadoutText: text("chartreadout"),
     chartnoteText: text("chartnote"),
     canvasRole: cv.getAttribute("role"),
@@ -494,6 +508,26 @@ if (scenario === "interactions") {
     spLineLinearYs: rec.log.strokes.find((s) => s.strokeStyle === "#FFFFFF")?.points.slice(0, 5).map((p) => p[1]) || [],
   };
 
+  // 線性→對數過渡:有 matchMedia 且沒要求減少動態時會插值;過渡跑完必須正好落在對數刻度上
+  const origMM = w.matchMedia;
+  w.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {} });
+  btnScale("log").click();
+  await flush();
+  const midMix = st.scaleMix;
+  await new Promise((r) => w.setTimeout(r, 400));
+  const afterAnimLog = {
+    mixAfter: st.scaleMix === undefined ? null : st.scaleMix,
+    midMix: typeof midMix === "number" ? midMix : null,
+    ys: rec.log.strokes.find((s) => s.strokeStyle === "#FFFFFF")?.points.slice(0, 5).map((p) => p[1]) || [],
+  };
+  // 偏好減少動態:直接切,不經過中間態
+  w.matchMedia = (q) => ({ matches: /reduce/.test(q), addListener() {}, removeListener() {} });
+  btnScale("linear").click();
+  const reducedMixImmediately = st.scaleMix === undefined ? null : st.scaleMix;
+  await flush();
+  const afterReducedLinearYs = rec.log.strokes.find((s) => s.strokeStyle === "#FFFFFF")?.points.slice(0, 5).map((p) => p[1]) || [];
+  w.matchMedia = origMM;
+
   // 挑 3 個關鍵日期(2008-10 金融海嘯、2020-03 疫情、最後一週),比對十字線讀數與色帶顏色
   const pickTargets = [
     rows.findIndex((r) => r[0].startsWith("2008-10")),
@@ -532,8 +566,29 @@ if (scenario === "interactions") {
   const validBandColors = new Set(
     Object.values(mMap).map((m) => w.weeklyBandColor(m.cash)).filter(Boolean)
   );
-  const drawnBands = [...new Set(rec.log.fillRects.map((r) => r.fillStyle))];
-  const allBandsValid = drawnBands.length > 0 && drawnBands.every((c) => validBandColors.has(c));
+  // 色帶 = 漸層主體(頂端色標 = weeklyBandColor(cash),底端同色更淡)+ 頂部實色帶(riskColor(cash))。
+  // 主圖上的 fillRect 只准是這兩種,否則就是有不是來自月現金水位的顏色畫上去了。
+  const validStripColors = new Set(
+    Object.values(mMap).filter((m) => m.cash > 0).map((m) => w.riskColor(m.cash))
+  );
+  const rgbOf = (c) => (c.match(/^rgba?\((\d+,\d+,\d+)/) || [])[1];
+  const alphaOf = (c) => Number((c.match(/,([\d.]+)\)$/) || [])[1]);
+  const bodyRects = rec.log.fillRects.filter((r) => r.stops);
+  const stripRects = rec.log.fillRects.filter((r) => !r.stops);
+  const drawnBands = [...new Set(bodyRects.map((r) => r.stops[0].c))];
+  const drawnStrips = [...new Set(stripRects.map((r) => r.fillStyle))];
+  // 主體:兩個色標、頂端是合法 weeklyBandColor、底端同色且更淡但不是 0、漸層由上往下
+  const bodiesValid = bodyRects.length > 0 && bodyRects.every((r) =>
+    r.stops.length === 2 && r.stops[0].o === 0 && r.stops[1].o === 1
+    && validBandColors.has(r.stops[0].c)
+    && rgbOf(r.stops[1].c) === rgbOf(r.stops[0].c)
+    && alphaOf(r.stops[1].c) < alphaOf(r.stops[0].c) && alphaOf(r.stops[1].c) > 0
+    && r.gy0 < r.gy1);
+  // 頂帶:每一段主體正上方都有一條同 x、同寬、同色系的實色帶,而且只有它們
+  const stripsValid = stripRects.length === bodyRects.length && stripRects.every((sr) =>
+    validStripColors.has(sr.fillStyle)
+    && bodyRects.some((br) => br.x === sr.x && br.w === sr.w && br.y === sr.y && rgbOf(br.stops[0].c) === rgbOf(sr.fillStyle)));
+  const allBandsValid = bodiesValid && stripsValid;
   const riskColorOverflowMatchesFull = w.riskColor(1.2) === w.riskColor(1.0);
 
   // 區間切換: 3y / 8y / 15y
@@ -582,6 +637,36 @@ if (scenario === "interactions") {
   await flush();
   const afterMaxZoomOut = { start: st.start, end: st.end, span: st.end - st.start, maxIdx: rows.length - 1 };
 
+  // 底部總覽軸:拖視窗中間 = 平移、點視窗外 = 跳過去;都要清掉區間鈕狀態、夾回十字線、且不寫 #chartlive
+  btnRange("8y").click();
+  await flush();
+  const nv = el("chartnav");
+  const navGeom = w.weeklyNavGeom(nv);
+  const pe = (type, x) => nv.dispatchEvent(new w.MouseEvent(type, { clientX: x, clientY: 20, bubbles: true, button: 0 }));
+  const liveBeforeNav = el("chartlive").textContent;
+  const navBefore = { start: st.start, end: st.end };
+  const midX = (navGeom.xOf(st.start) + navGeom.xOf(st.end)) / 2;
+  pe("pointerdown", midX);
+  pe("pointermove", midX - 100);
+  pe("pointerup", midX - 100);
+  await flush();
+  const navAfterPan = {
+    start: st.start, end: st.end, range: st.range,
+    pressed: [...bar.querySelectorAll("[data-range]")].map((b) => b.getAttribute("aria-pressed")),
+    hoverInView: st.hoverIdx >= Math.floor(st.start) && st.hoverIdx <= Math.ceil(st.end),
+    expectedShift: -100 / navGeom.iw * (rows.length - 1),
+  };
+  pe("pointerdown", navGeom.xOf(10));
+  pe("pointerup", navGeom.xOf(10));
+  await flush();
+  const navAfterJump = { start: st.start, end: st.end, center: (st.start + st.end) / 2 };
+  const liveAfterNav = el("chartlive").textContent;
+  // 鍵盤對等:PageDown 平移半頁
+  const pgBefore = { start: st.start, end: st.end };
+  cv.dispatchEvent(new w.KeyboardEvent("keydown", { key: "PageDown", bubbles: true, cancelable: true }));
+  await flush();
+  const navKeyboard = { before: pgBefore, after: { start: st.start, end: st.end } };
+
   // 切換 VIX 副軸
   el("chartvix").click();
   await flush();
@@ -598,6 +683,7 @@ if (scenario === "interactions") {
     probes,
     bandByCash,
     drawnBands,
+    drawnStrips,
     allBandsValid,
     riskColorOverflowMatchesFull,
     after3y,
@@ -613,8 +699,23 @@ if (scenario === "interactions") {
     afterMaxZoomIn,
     afterMaxZoomOut,
     afterVixOn,
+    afterAnimLog,
+    reducedMixImmediately,
+    afterReducedLinearYs,
+    navBefore,
+    navAfterPan,
+    navAfterJump,
+    navKeyboard,
+    liveBeforeNav,
+    liveAfterNav,
     coreAfterAllInteractions: coreSnapshot(),
   };
+  // 週線模式中途退回月圖(例:刷新時週線檔壞掉):總覽軸要跟著收起來。
+  // 初始 HTML 本來就是 hidden,只測「一開始就失敗」的情境量不到這條 —— 必須先進週線再退回。
+  const navShownBeforeFallback = el("chartnav").hidden === false;
+  w.fallbackMonthlyChart();
+  await flush();
+  out.interactions.afterFallback = { navShownBefore: navShownBeforeFallback, navHidden: el("chartnav").hidden, barOn: el("chartbar").classList.contains("on") };
 }
 
 if (scenario === "visibility_refresh") {
