@@ -395,8 +395,11 @@
   .flaggrp>summary:hover,.flaggrp[open]>summary{color:var(--text)}
   .flaggrp[open]>summary .mk{transform:rotate(45deg)}
   .flaggrp>.grpbody{padding:0 0 2px 12px}
-  /* 群組裡最後一列的底線會與群組自己的底線疊成雙線。 */
+  /* 群組裡最後一列的底線會與群組自己的底線疊成雙線,所以拿掉;
+     代價是它沒有自己的線可以在 hover 時變色 —— 改為點亮群組那條共用的底線,
+     位置相同、不改高度(把寬度留著改成透明會多出 1px 間隙)。 */
   .flaggrp>.grpbody>.flag:last-child{border-bottom-width:0}
+  .flaggrp:has(>.grpbody>.flag:last-child>summary:hover){border-color:var(--teal)}
 
   /* ── 7. 技術說明與資料設定:兩個一模一樣的收合區,預設收合 ───────── */
   details.block{padding:0 var(--pad);transition:border-color .15s}

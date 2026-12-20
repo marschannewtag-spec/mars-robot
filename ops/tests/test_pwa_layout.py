@@ -895,6 +895,32 @@ def _prop(block: str, prop: str) -> str | None:
     return matches[-1].strip() if matches else None
 
 
+def test_a_list_row_without_its_own_bottom_line_lights_the_shared_one_on_hover(css: str) -> None:
+    """每一列 `.flag` 在 hover 時都要有一條青色底線。
+
+    群組裡最後一列的底線被拿掉(否則與群組底線疊成雙線),於是統一 hover 規則
+    `.flag:has(>summary:hover)` 對它變色也看不見 —— 2026-12-20 審查發現的漏網列。
+    判準對準「那條線存在且會亮」:拿掉某列底線的規則,必須配一條在那列 hover 時
+    把外層容器(它自己有底線)點成 `var(--teal)` 的規則。
+    """
+    rules = _css_rules(css)
+    zeroed = [s for s, b in rules
+              if re.search(r"\.flag:last-child$", s) and (_prop(b, "border-bottom-width") or "").strip() == "0"]
+    assert zeroed, "找不到拿掉最後一列底線的規則 —— 這條測試的前提變了,請重新檢視"
+    for sel in zeroed:
+        container, _, rest = sel.partition(">")
+        rest = rest.removesuffix(".flag:last-child").rstrip(">")
+        want = f"{container}:has(>{rest}>.flag:last-child>summary:hover)"
+        lit = [b for s, b in rules if s == want]
+        assert lit and any(_prop(b, "border-color") == "var(--teal)" for b in lit), (
+            f"`{sel}` 拿掉了底線,但沒有 `{want}{{border-color:var(--teal)}}` 補上 hover 的那條線"
+        )
+        own = [_prop(b, "border-bottom-width") for s, b in rules if s == container]
+        assert any(w and w.strip() not in ("0", "0px") for w in own), (
+            f"`{container}` 自己沒有底線,點亮它的邊框色也看不見"
+        )
+
+
 def test_rose_and_oddrow_meet_wcag_aa_and_four_stops_stay_monotonically_darker(css: str) -> None:
     """階段 5 對比度守衛:
       1. `--rose` 在 `--surf2`(.hero 背景)上對比 ≥ 4.5:1(WCAG AA 小字門檻)
