@@ -147,6 +147,10 @@ const dom = new JSDOM(readFileSync(htmlPath, "utf8"), {
       value: { register: () => Promise.reject(new Error("bridge: SW 已停用")) },
       configurable: true,
     });
+    // 可選:REGIME_WIDTH 模擬視窗寬度(寬螢幕時未觸發群組預設展開)。
+    if (process.env.REGIME_WIDTH) {
+      Object.defineProperty(window, "innerWidth", { value: Number(process.env.REGIME_WIDTH), configurable: true });
+    }
   },
 });
 

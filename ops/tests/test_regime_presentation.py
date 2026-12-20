@@ -186,6 +186,35 @@ def _summaries(html: str) -> list[str]:
     return re.findall(r"<summary>(.*?)</summary>", html, re.S)
 
 
+def _by_label(summaries: list[str], label: str) -> str:
+    """依警訊名稱找那一條的 summary。2026-12-20 前用索引取(第 0/1/2 條),
+    未觸發的收進群組後順序變了 —— 宣稱沒變,只是改成用名字找,不靠位置。"""
+    hits = [x for x in summaries if f'<span class="fl">{label}</span>' in x]
+    assert len(hits) == 1, f"「{label}」找到 {len(hits)} 條 summary"
+    return hits[0]
+
+
+def _with_signals_at(sig: dict, width: int) -> dict:
+    import os, tempfile
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "signals.json"
+        f.write_text(json.dumps(sig, ensure_ascii=False), encoding="utf-8")
+        require_js_bridge(
+            "未觸發警訊群組的寬窄行為 —— 少了它就沒人驗證寬螢幕(回撤與體制並排)"
+            "會預設展開、讓每條離門檻多遠一眼看得到,手機則收起來不佔第一屏")
+        env = {**os.environ, "REGIME_WIDTH": str(width)}
+        r = subprocess.run(["node", str(REGIME_BRIDGE), str(INDEX), str(f)],
+                           capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", cwd=OPS_ROOT, env=env, timeout=120)
+        assert r.returncode == 0, r.stderr
+        return json.loads(r.stdout)
+
+
+def _group(html: str) -> str | None:
+    m = re.search(r'<details class="flaggrp"[^>]*>.*?</details></div></details>', html, re.S)
+    return m.group(0) if m else None
+
+
 def test_no_background_token_is_used_as_a_text_colour() -> None:
     """背景色 token 不得當成文字色 —— 那等於把字寫成隱形。
 
@@ -282,7 +311,7 @@ def test_a_triggered_flag_shows_its_threshold_without_clicking() -> None:
     那一句的可測版本。
     """
     out = _with_signals(_signals())
-    triggered = _summaries(out["flaglist_html"])[0]
+    triggered = _by_label(_summaries(out["flaglist_html"]), "情緒極端貪婪")
     assert "已達門檻" in triggered, f"已觸發的那條沒有把門檻露出來:{triggered}"
     assert "綜合分數 ≥ 75" in triggered
 
@@ -293,7 +322,7 @@ def test_a_quiet_flag_stays_folded() -> None:
     這條是上一條的對照組。少了它,「每一條都把門檻攤開」會是讓上一條
     通過的最省事寫法,而那會讓這個面板變成沒有人讀的東西。
     """
-    quiet = _summaries(_with_signals(_signals())["flaglist_html"])[1]
+    quiet = _by_label(_summaries(_with_signals(_signals())["flaglist_html"]), "廣度背離")
     assert "frule" not in quiet, f"沒觸發的那條也把門檻攤開了:{quiet}"
     assert "廣度 ≤ 35" not in quiet
 
@@ -306,9 +335,10 @@ def test_missing_data_does_not_look_like_a_quiet_flag() -> None:
     """
     s = _summaries(_with_signals(_signals())["flaglist_html"])
     assert len(s) == 3, f"預期三條 flag,拿到 {len(s)}"
-    assert "沒得判斷" in s[2], f"ok=false 的那條沒說出「沒得判斷」:{s[2]}"
-    assert "沒得判斷" not in s[0], "已觸發的那條被說成「沒得判斷」"
-    assert "frule" not in s[1], "沒觸發的那條不該有額外標示"
+    na, hot, quiet = (_by_label(s, x) for x in ("信用轉弱", "情緒極端貪婪", "廣度背離"))
+    assert "沒得判斷" in na, f"ok=false 的那條沒說出「沒得判斷」:{na}"
+    assert "沒得判斷" not in hot, "已觸發的那條被說成「沒得判斷」"
+    assert "frule" not in quiet, "沒觸發的那條不該有額外標示"
 
 
 def test_the_threshold_text_is_escaped() -> None:
@@ -348,3 +378,51 @@ def test_warnband_does_not_double_escape_and_stays_safe() -> None:
         f"畫面字面出現 &amp; —— textContent 上多包了 esc():{out['warnband_text']!r}")
     assert out["warnband_children"] == 0, (
         f"#warnband 產生了 HTML 子元素 —— 可能被改回未逸出的 innerHTML:{out['warnband_html']!r}")
+
+
+# ==========================================================================
+# 未觸發的合成一個群組(2026-12-20)
+# ==========================================================================
+
+def test_quiet_flags_are_grouped_and_loud_ones_stay_on_top() -> None:
+    """只有「ok 且未觸發」進群組;已觸發與沒得判斷留在頂層、門檻照樣露在外面。
+
+    ⚠ 沒得判斷的那條**絕不能**進群組:群組的標題是「未觸發」,
+    缺資料被收進去就是缺資料與沒觸發長得一樣 —— 這個 repo 的第一條規則。
+    """
+    html = _with_signals(_signals())["flaglist_html"]
+    grp = _group(html)
+    assert grp, f"沒有產生群組:{html[:300]}"
+    top = html.replace(grp, "")
+    assert '<span class="fl">廣度背離</span>' in grp, "未觸發的那條沒進群組"
+    assert '<span class="fl">信用轉弱</span>' not in grp, "沒得判斷的那條被收進「未觸發」群組"
+    assert '<span class="fl">情緒極端貪婪</span>' not in grp, "已觸發的那條被收進群組"
+    assert '<span class="fl">信用轉弱</span>' in top and '<span class="fl">情緒極端貪婪</span>' in top
+    assert re.search(r'<summary class="gsum"><span class="gl">其餘 1 條未觸發</span>', grp), grp[:200]
+
+
+def test_the_group_count_and_wording_follow_the_flags() -> None:
+    """群組標題的 N 要等於真正進群組的條數;全部沒事時說「都未觸發」,一條都不漏。"""
+    sig = _signals()
+    for f in sig["warning"]["flags"]:
+        f.update(triggered=False, ok=True)
+    out = _with_signals(sig)
+    grp = _group(out["flaglist_html"])
+    assert grp and "3 條都未觸發" in grp, grp and grp[:200]
+    assert out["flaglist_html"].index(grp) == 0, "全部未觸發時群組外不該還有東西"
+    for label in ("情緒極端貪婪", "廣度背離", "信用轉弱"):
+        assert f'<span class="fl">{label}</span>' in grp, f"「{label}」不見了"
+
+    sig2 = _signals()
+    for f in sig2["warning"]["flags"]:
+        f.update(triggered=True, ok=True)
+    html2 = _with_signals(sig2)["flaglist_html"]
+    assert _group(html2) is None and "flaggrp" not in html2, "沒有未觸發的時候不該產生空群組"
+
+
+def test_the_group_is_open_on_wide_screens_and_folded_on_phones() -> None:
+    """寬螢幕(≥1100,回撤與體制並排)預設展開,一眼看到每條離門檻多遠;手機收起來。"""
+    wide = _group(_with_signals_at(_signals(), 1280)["flaglist_html"])
+    narrow = _group(_with_signals_at(_signals(), 375)["flaglist_html"])
+    assert wide and re.match(r'<details class="flaggrp" open(="")?>', wide), wide and wide[:80]
+    assert narrow and narrow.startswith('<details class="flaggrp">'), narrow and narrow[:80]
