@@ -8,7 +8,7 @@
  * `#chartreadout` 在 375px 被裁掉 15px(jsdom 全綠),以及一段要人手動注入 axe
  * 才抓得到的缺 `<main>` 地標。這一支把那兩種人工檢查變成每次 push 都跑。
  *
- * 檢查什麼(四種寬度各一次:手機 375、電腦版斷點邊界 1100、桌機 1280、寬桌機 1440)
+ * 檢查什麼(五種寬度各一次:手機 375、電腦版斷點邊界 1100、桌機 1280、寬桌機 1440、大螢幕 1920)
  *   1. 頁面真的畫出資料:大數字是百分比、體制面板顯示、週線圖進入「週線模式」
  *      (#chartbar 與 #chartreadout 都 .on、讀數有字、#chartmode 是空的)、沒有錯誤列
  *   2. 沒有水平溢出:整頁與 #chartreadout 的 scrollWidth <= clientWidth
@@ -193,7 +193,7 @@ const base = `http://127.0.0.1:${srv.address().port}/`;
 const browser = await chromium.launch(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {});
 let failed = false;
 try {
-  for (const [w, h] of [[375, 812], [1100, 800], [1280, 900], [1440, 900]]) {
+  for (const [w, h] of [[375, 812], [1100, 800], [1280, 900], [1440, 900], [1920, 1080]]) {
     if (SELF_TEST) {
       for (const [breakage, expect] of SELF_TEST_CASES) {
         const problems = await checkWidth(browser, base, w, h, breakage);

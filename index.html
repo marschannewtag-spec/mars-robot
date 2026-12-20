@@ -44,12 +44,14 @@
     --mono:"SF Mono",ui-monospace,"JetBrains Mono","Roboto Mono",Menlo,Consolas,monospace;
 
     /* 版面:一個寬度、一個水平內距、一個區塊間距、一個區塊內距。
-       --wrap 在 ≥1100px 由第四個斷點改成 1180px(見檔尾 @media),其餘寬度維持 760px。 */
+       --wrap 在 ≥1100px 由第四個斷點改成 1180px、≥1600px 由第五個斷點改成 1440px(見檔尾 @media),其餘寬度維持 760px。 */
     --wrap:760px; --pad-x:18px; --gap:12px; --pad:16px;
     /* 圓角兩階:區塊用 --r,區塊【裡面】的小元件用 --r-sm。
        改之前這裡有 11 種圓角(20/17/15/14/13/11/9/8/7/5/4),
        沒有一個是從另一個推出來的 —— 那不是風格,是累積。 */
-    --r:14px; --r-sm:8px;
+    /* 2026-12-20 終端風改版:14/8 → 6/4。參考 TradingView 一類看盤終端 ——
+       面板是方的,圓角只是去掉銳角,不是造型。 */
+    --r:6px; --r-sm:4px;
     --s2:8px; --s3:12px; --s4:16px;
 
     /* 字級:四階輔助文字 + 三種數字。
@@ -87,8 +89,12 @@
      `實測`(2026-10-26,375px):圖例加了「(顏色同上方水位條)」之後,
      「現金水位歷史」被擠成兩行而且與圖例疊在一起。
      現在標題不換行、整列可換行,所以該掉下去的是圖例。 */
+  /* 標題列 = 面板頂端一條帶子,下面一條分隔線(終端 widget 的標題列)。
+     負的左右外距讓分隔線貼齊面板兩側,不是縮在內距裡的一截。 */
   .block>h2{font:600 var(--fz-h)/1.3 var(--sans);display:flex;flex-wrap:wrap;
-    justify-content:space-between;align-items:baseline;gap:2px 10px;margin-bottom:10px}
+    justify-content:space-between;align-items:baseline;gap:2px 10px;
+    margin:calc(-1*var(--pad)) calc(-1*var(--pad)) 12px;padding:11px var(--pad);
+    border-bottom:1px solid var(--line)}
   .block>h2 .ht{white-space:nowrap}
   .block>h2 .lg{font:500 var(--fz-note) var(--sans);color:var(--faint);
     font-variant-numeric:tabular-nums;text-align:right;min-width:0}
@@ -141,7 +147,7 @@
   .readlab{display:flex;align-items:center;gap:8px;
     font:600 var(--fz-lab) var(--sans);color:var(--muted)}
   .allin{font:700 var(--fz-note) var(--sans);color:#04130d;background:var(--teal);
-    padding:3px 8px;border-radius:999px;display:none}
+    padding:3px 8px;border-radius:var(--r-sm);display:none}
   .allin.on{display:inline-block}
   .big{font:700 var(--num-l)/0.95 var(--mono);letter-spacing:-.02em;
     margin:6px 0 2px;font-variant-numeric:tabular-nums}
@@ -163,9 +169,9 @@
        .tmark 要維持上下各突出 4px(所以 height = bar + 8),
        .ttick 的 top/bottom 負值也跟著走。只改 bar 一個數字的話,
        指針會變成「條子裡的一小截白」,而它的工作是標出位置。 */
-  .tempbar{position:relative;height:10px;border-radius:999px;margin:24px 0 7px;
+  .tempbar{position:relative;height:10px;border-radius:2px;margin:24px 0 7px;
     background:var(--track)}
-  .tfill{position:absolute;left:0;top:0;bottom:0;border-radius:999px;
+  .tfill{position:absolute;left:0;top:0;bottom:0;border-radius:2px;
     transition:width .7s cubic-bezier(.2,.7,.2,1)}
   .ttick{position:absolute;top:-3px;bottom:-3px;width:1px;background:rgba(255,255,255,.28)}
   .ttick.t1{left:var(--t1)}
@@ -203,7 +209,7 @@
     color:var(--faint);margin-top:2px}
   /* white-space:nowrap 不是裝飾:`主導` 兩個字一換行,膠囊就變成一個圓圈,
      看起來像壞掉的圖示(375px 窄欄實測)。 */
-  .pill{font:600 var(--fz-note) var(--sans);padding:2px 8px;border-radius:999px;
+  .pill{font:600 var(--fz-note) var(--sans);padding:2px 8px;border-radius:var(--r-sm);
     border:1px solid currentColor;white-space:nowrap}
   /* 非主導的那一腿會被寫成空字串,而空字串配上 border + padding
      會留下一個 14px 寬的空框 —— 看起來像壞掉的元件。實測畫面上看得到。 */
@@ -225,8 +231,10 @@
      (VIX 風險色、盤中時刻、站上/跌破均線、剛剛/離線快取、資料來源)都還在。
      三顆共用同一套規則,不得有只給其中一顆的特例。 */
   .hstats{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-  .hst{flex:1 1 150px;min-width:0;background:var(--surf);border:1px solid var(--line);
-    border-radius:var(--r-sm);padding:7px 10px;display:flex;flex-direction:column;gap:2px}
+  /* 不再是框:左側 2px 細線,與兩條腿 .leg 同一個語彙(框裡不套框)。 */
+  /* 線色用 --track 而不是 --line:hero 的底是 --surf2,--line 在上面只有約 1.18:1,等於看不見。 */
+  .hst{flex:1 1 150px;min-width:0;border-left:2px solid var(--track);
+    padding:3px 0 3px 10px;display:flex;flex-direction:column;gap:2px}
   .hst .hl{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
   .hst .k{font:600 var(--fz-lab) var(--sans);color:var(--muted)}
   .hst .x{font:700 var(--fz-h) var(--mono);font-variant-numeric:tabular-nums}
@@ -237,7 +245,7 @@
   /* 窄於 700:三顆並排成一列(標籤 / 數值 / 說明 三行直排),不是各佔一整列 ——
      各佔一列時 hero 多出約 140px,圖表又被推回第一屏外面(`實測` 375px:702 vs 這樣排的 ~590)。 */
   @media(max-width:699px){
-    .hst{flex:1 1 0;padding:6px 8px}
+    .hst{flex:1 1 0;padding:2px 0 2px 8px}
     .hst .hl{flex-direction:column;align-items:flex-start;gap:0}
   }
 
@@ -252,10 +260,10 @@
   .chartbar.on{display:flex}
   /* 分段膠囊:每組一條軌道(比卡片更深的底 + 髮絲邊),選中的那顆浮起來(surf2 底 + teal 框,不加陰影)。
      軌道本身不可點,所以 hover/active 語彙仍只掛在 .cpill 上(test_pwa_layout 統一互動狀態)。 */
-  .cgrp{display:flex;flex-wrap:wrap;gap:2px;align-items:center;padding:3px;
-    background:var(--ink);border:1px solid var(--line);border-radius:999px}
+  .cgrp{display:flex;flex-wrap:wrap;gap:2px;align-items:center;padding:2px;
+    background:var(--ink);border:1px solid var(--line);border-radius:var(--r-sm)}
   .cpill{background:transparent;color:var(--muted);border:1px solid transparent;
-    border-radius:999px;padding:4px 11px;min-height:28px;
+    border-radius:3px;padding:4px 11px;min-height:28px;
     font:600 var(--fz-note) var(--sans);font-variant-numeric:tabular-nums;
     cursor:pointer;transition:background .18s,border-color .18s,color .18s,transform .1s;white-space:nowrap}
   .cpill:hover{border-color:var(--teal);color:var(--text)}
@@ -305,8 +313,8 @@
   .oddrow.hit{opacity:1}
   .oddrow.cur{background:rgba(251,191,36,.10);outline:1px solid rgba(251,191,36,.4)}
   .oddrow .od{font:700 var(--fz-body) var(--mono);color:var(--text)}
-  .oddrow .obar{height:7px;background:var(--track);border-radius:999px;overflow:hidden}
-  .oddrow .obar i{display:block;height:100%;border-radius:999px;background:var(--faint)}
+  .oddrow .obar{height:7px;background:var(--track);border-radius:2px;overflow:hidden}
+  .oddrow .obar i{display:block;height:100%;border-radius:2px;background:var(--faint)}
   .oddrow .oev{font:600 var(--fz-lab) var(--sans);color:var(--muted);text-align:right;
     font-variant-numeric:tabular-nums}
   .oddnote{font:400 var(--fz-note)/1.6 var(--sans);color:var(--faint);margin-top:11px}
@@ -335,8 +343,8 @@
     font:600 var(--fz-note) var(--sans);color:var(--faint)}
   .domrow .dn{display:flex;align-items:center;gap:5px;white-space:nowrap}
   .domrow .pill{font-size:var(--fz-note);padding:1px 6px}
-  .domrow .dbar{height:7px;background:var(--track);border-radius:999px;overflow:hidden}
-  .domrow .dbar i{display:block;height:100%;border-radius:999px;background:var(--faint)}
+  .domrow .dbar{height:7px;background:var(--track);border-radius:2px;overflow:hidden}
+  .domrow .dbar i{display:block;height:100%;border-radius:2px;background:var(--faint)}
   .domrow.top{color:var(--text);font-size:var(--fz-body)}
   .domrow.top .dbar i{background:var(--teal)}
   .domrow .dnum{text-align:right;font:600 var(--fz-body) var(--mono);font-variant-numeric:tabular-nums}
@@ -345,10 +353,12 @@
     margin-bottom:9px;font:600 var(--fz-lab) var(--sans);color:var(--muted)}
   .warnhead b{font:700 var(--fz-h) var(--mono);font-variant-numeric:tabular-nums}
   /* 警訊列:六條長一樣。顏色只表達風險程度,不表達分類。 */
-  .flag{border:1px solid var(--line);border-radius:var(--r-sm);margin-bottom:6px;transition:border-color .15s}
+  /* 清單列,不是一列一個框(終端改版 2026-12-20):只留底線。
+     hover 時底線轉 teal —— 與其他可點元件同一個互動語彙。 */
+  .flag{border:0 solid var(--line);border-bottom-width:1px;transition:border-color .15s}
   .flag:has(>summary:hover){border-color:var(--teal)}
   .flag>summary{display:grid;grid-template-columns:14px 1fr auto;align-items:center;gap:9px;
-    padding:9px 12px;cursor:pointer;list-style:none;font-size:var(--fz-body);transition:color .15s,opacity .15s}
+    padding:9px 6px;cursor:pointer;list-style:none;font-size:var(--fz-body);transition:color .15s,opacity .15s}
   .flag>summary:hover{color:var(--text)}
   .flag:not(.on)>summary:hover .fl{color:var(--text)}
   .flag>summary:active{opacity:.82}
@@ -361,7 +371,7 @@
   .flag.on .dot{background:var(--amber)}
   .flag.on .fl,.flag.on .fd{color:var(--amber)}
   .flag.na .dot{background:transparent;border:1px dashed var(--faint)}
-  .flag .fbody{padding:0 12px 10px 35px;font:400 var(--fz-lab)/1.65 var(--sans);color:var(--faint)}
+  .flag .fbody{padding:0 6px 10px 29px;font:400 var(--fz-lab)/1.65 var(--sans);color:var(--faint)}
   .flag .fbody b{color:var(--muted)}
   /* ⚠ `grid-column` 不可省:`.flag>summary` 是 grid 且只宣告三欄
      (14px 1fr auto),這是第【四】個子元素 —— 沒有明確放置就會被丟進一個
@@ -371,20 +381,22 @@
   /* 這些 chip 裝的是「規則原文」(`綜合分數 ≥ 75`)—— 中文句子,不是代碼。
      「逐字照抄」這個意思由底色表達就夠了,不必靠等寬字。 */
   .flag .fbody code,.frule code{font:500 var(--fz-note) var(--sans);background:var(--surf2);
-    padding:1px 6px;border-radius:5px;color:var(--teal);font-variant-numeric:tabular-nums}
+    padding:1px 6px;border-radius:3px;color:var(--teal);font-variant-numeric:tabular-nums}
   /* 未觸發的那幾條合成一個群組(2026-12-20)。已觸發與沒得判斷的仍各自一列、
      門檻露在外面 —— 這個群組只收「確定沒事」的。群組 summary 不是 .flag>summary
      的三欄 grid,自己一套 flex,所以不會有「子元素沒欄位可站」那個問題。 */
-  .flaggrp{border:1px solid var(--line);border-radius:var(--r-sm);margin-bottom:6px;transition:border-color .15s}
+  .flaggrp{border:0 solid var(--line);border-bottom-width:1px;transition:border-color .15s}
   .flaggrp:has(>summary:hover){border-color:var(--teal)}
   .flaggrp>summary{display:flex;justify-content:space-between;align-items:center;gap:10px;
-    padding:9px 12px;cursor:pointer;list-style:none;font:600 var(--fz-body) var(--sans);color:var(--muted);
+    padding:9px 6px;cursor:pointer;list-style:none;font:600 var(--fz-body) var(--sans);color:var(--muted);
     transition:color .15s,opacity .15s}
   .flaggrp>summary::-webkit-details-marker{display:none}
   .flaggrp>summary:active{opacity:.82}
   .flaggrp>summary:hover,.flaggrp[open]>summary{color:var(--text)}
   .flaggrp[open]>summary .mk{transform:rotate(45deg)}
-  .flaggrp>.grpbody{padding:0 8px 2px}
+  .flaggrp>.grpbody{padding:0 0 2px 12px}
+  /* 群組裡最後一列的底線會與群組自己的底線疊成雙線。 */
+  .flaggrp>.grpbody>.flag:last-child{border-bottom-width:0}
 
   /* ── 7. 技術說明與資料設定:兩個一模一樣的收合區,預設收合 ───────── */
   details.block{padding:0 var(--pad);transition:border-color .15s}
@@ -403,7 +415,7 @@
   .fine{font:400 var(--fz-lab)/1.7 var(--sans);color:var(--faint);padding-bottom:var(--pad)}
   .fine b{color:var(--muted)}
   .fine code{font:var(--fz-note) var(--mono);background:var(--ink);padding:1px 5px;
-    border-radius:4px;color:var(--teal)}
+    border-radius:3px;color:var(--teal)}
   /* ⚠ 這兩個輸入框的字體是 --sans,不是 --mono。
      它們的 placeholder 是中文(「(選填)你的 Cloudflare Worker 網址…」),
      而 --mono 沒有中文字 —— 中文會掉到系統字體,一個框裡兩套字體。
@@ -490,6 +502,19 @@
       align-items:start;margin-top:var(--gap)}
     .duo:has(#regimepanel.on){grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
     .duo>.block{margin-top:0}
+    /* 補空白(2026-12-20):體制面板比回撤長約 300px,左欄底下原本整塊空著。
+       兩個收合區在 HTML 裡排在體制之後(手機順序不變),這裡把它們放回左欄;
+       體制跨右邊三列。最後一列是 1fr:體制多出來的高度都吸到那裡,
+       不會把回撤與收合區之間撐開。 */
+    .duo:has(#regimepanel.on){grid-template-rows:auto auto 1fr}
+    .duo:has(#regimepanel.on)>#regimepanel{grid-column:2;grid-row:1/4}
+    .duo:has(#regimepanel.on)>details.block{grid-column:1}
+  }
+  /* 第五個斷點:大螢幕(≥1600)把內容放寬到 1440,圖表跟著變寬,
+     兩側不再各留三百多 px 的黑邊(`實測` 1920:body 1180,兩側各約 370)。
+     canvas 高度不跟著動 —— 那組數字與 chartFallbackH() 對帳。 */
+  @media(min-width:1600px){
+    :root{--wrap:1440px}
   }
   @media(min-width:1100px) and (min-height:920px){
     canvas{height:440px}
@@ -598,7 +623,7 @@
   <div class="note cn" id="chartnote">色柱是月頻引擎算出的歷史現金水位;圖表只供脈絡，不改變上方的現金水位。</div>
 </div>
 
-<!-- 回撤與體制:≥1100px 並排;體制抓不到(沒有 .on)時退回單欄。 -->
+<!-- 回撤與體制:≥1100px 並排;體制抓不到(沒有 .on)時退回單欄。收合區也住這裡(見下)。 -->
 <div class="duo">
 <div class="block">
   <h2><span class="ht">回撤賠率脈絡</span> <span class="lg">距高點 · 基準率 since 1928</span></h2>
@@ -634,8 +659,8 @@
   <div id="flaglist"></div>
   <div class="oddnote" id="regimenote"></div>
 </div>
-</div>
 
+<!-- 兩個收合區也在 .duo 裡:手機照原順序排在體制之後;≥1100 時回到左欄補空白。 -->
 <details class="block">
   <summary><span>運作邏輯與誠實邊界</span><span class="mk">＋</span></summary>
   <div class="fine">
@@ -671,6 +696,7 @@
     <p style="margin-top:9px;color:var(--faint)">兩者皆只存你裝置本機(localStorage),不上傳。<b>兩個都留空就好</b> —— 2026-10 起趨勢腿預設讀本專案每日自動更新的資料鏡像(每日、免金鑰、免代理)。這兩欄只是進階覆寫:填了就優先用你指定的來源。</p>
   </div>
 </details>
+</div>
 </main>
 
 <script>
