@@ -198,89 +198,104 @@ def test_the_scale_value_has_room_above_the_bar(css: str) -> None:
 # 2. stat 不得在窄螢幕變成孤兒(突變 M173)
 # ==========================================================================
 
-def test_the_stat_strip_never_leaves_an_orphan(css: str) -> None:
-    """`.strip` 的格子數除不盡欄數時,最後一張必須橫跨整列。
+def test_the_live_stats_are_three_identical_chips_inside_the_hero(css: str) -> None:
+    """即時指標是 hero 裡的三顆膠片,共用同一套規則,不得有只給其中一顆的特例。
 
-    `實測`(2026-10-25):三張 stat 塞進兩欄,第三張獨佔半寬(164px)、
-    右邊空一塊,邊緣參差。
+    2026-12-20 前它們是 hero 下面獨立的三張卡(`.strip` / `.stat`),手機上直排佔
+    244px、把圖表推出第一屏。改成膠片之後,原本兩條守衛(三卡不留孤兒、三卡同版)
+    的對象不在了;它們守的宣稱 ——「三個指標長得一樣」—— 換到這裡繼續守。
 
-    判準跟著實際的格子數走,不是寫死一個結論 —— 以後加第四張 stat,
-    四張配兩欄除得盡,就不再要求跨欄。
-
-    ## 這條測試的狀態,誠實寫在這裡
-
-    `實測`(2026-10-26 的版面):宣告的欄數是 **3**(≥561px)與 **1**(窄螢幕),
-    而 stat 有 3 張 —— 兩個都除得盡,所以**今天它不會對任何東西開火**。
-    它守的是「哪天有人把欄數改成 2 卻忘了跨欄規則」。
-
-    這跟「恆真」不一樣,差別在**前提會不會自己消失**:
-
-    | | |
-    |---|---|
-    | 恆真 | 判準讀不到東西,改什麼都不會紅(例如上一版 `3 % 1 == 0` 直接 continue,而那是**唯一**一條 strip 守衛) |
-    | 條件未觸發 | 判準讀得到真實資料,只是目前的值剛好合格 |
-
-    上面那個 `assert n_stats >= 2` 就是用來分辨這兩者的:**如果 stat 數讀不到,
-    它會紅,而不是安靜地通過。**
-
-    ⚠ 2026-10-26 這條被我換成過 `test_the_stat_strip_stays_one_column`
-    (當時版面是全頁單欄)。版面改回「桌面三等分」之後那條會紅 ——
-    紅得對,因為它釘的宣稱已經不是現在的宣稱了。換回來,不是放寬。
+    量四件事:
+      1. 三顆都在 `.hero` 裡,而且六個被 render() 寫入的 id 一個不少
+      2. 三顆的標記結構相同,沒有 inline `style`
+      3. 不得有 `:nth-child` / `:last-child` 之類只選到其中一顆的規則
+      4. `.hstats` 會換行(`flex-wrap:wrap`)—— 不換行的話窄螢幕必定水平溢出
     """
     html = INDEX.read_text(encoding="utf-8")
-    n_stats = len(re.findall(r'<div class="stat"', html))
-    assert n_stats >= 2, f"只找到 {n_stats} 張 stat —— 這條測試沒在量東西"
-
-    values = _decl(css, ".strip", "grid-template-columns")
-    assert values, "找不到 `.strip` 的 grid-template-columns —— 這條沒在量東西"
-
-    span = _decl(css, ".strip .stat:last-child", "grid-column")
-
-    for value in values:
-        cols = len(_tracks(value))
-        if n_stats % cols == 0:
-            continue
-        assert span, (
-            f"{n_stats} 張 stat 配 {cols} 欄會剩下 {n_stats % cols} 張孤兒,"
-            "而 `.strip .stat:last-child` 沒有宣告 grid-column。"
-            "最後一張會獨佔一格、右邊空一塊。")
-        covered = _covered(span[0], cols)
-        assert len(covered) == cols, (
-            f"`.strip .stat:last-child{{grid-column:{span[0]}}}` 只跨了 "
-            f"{len(covered)} 欄,但要填滿一整列需要 {cols} 欄")
-
-
-def test_the_three_stats_are_laid_out_identically(css: str) -> None:
-    """三個即時指標必須共用同一套規則,不得有只給其中一格的特例。
-
-    規格要求「等寬、等高、標籤位置一致、數字對齊」。等寬等高由
-    `repeat(3, minmax(0,1fr))` 的 grid 保證;**真正會悄悄走鐘的是
-    「只改其中一格」** —— `實測`(2026-10-26 改之前):第三格的值帶著
-    `style="font-size:13px"`,另外兩格沒有,所以同一列三個數字兩種字級。
-
-    所以這條去量兩件事:
-      1. `.strip` 裡的三個 `.stat` 不得有 inline `style`
-      2. 不得有 `:nth-child` / `:last-child` 之類只選到其中一格的字級規則
-    """
-    html = INDEX.read_text(encoding="utf-8")
-    block = re.search(r'<div class="strip">(.*?)\n</div>', html, re.S)
-    assert block, "找不到 `.strip` 的標記"
+    hero = re.search(r'<section class="hero">(.*?)\n</section>', html, re.S)
+    assert hero, "找不到 hero 的標記"
+    block = re.search(r'<div class="hstats">(.*?)\n  </div>', hero.group(1), re.S)
+    assert block, "hero 裡找不到 `.hstats` —— 即時指標不在 hero 裡"
     inner = block.group(1)
 
-    n = len(re.findall(r'<div class="stat"', inner))
-    assert n == 3, f"`.strip` 裡有 {n} 個 .stat,預期 3 個 —— 這條沒在量東西"
+    chips = re.findall(r'<div class="hst">(.*?)</div></div>', inner)
+    assert len(chips) == 3, f"`.hstats` 裡有 {len(chips)} 顆膠片,預期 3 顆 —— 這條沒在量東西"
+    for ident in ("svix", "svixd", "sma", "smad", "sfresh", "sfreshd"):
+        assert f'id="{ident}"' in inner, f"`#{ident}` 不在 hero 的膠片裡 —— render() 寫進去的東西會不見"
+    shapes = {re.sub(r'id="\w+"|>[^<]*<', "", c) for c in chips}
+    assert len(shapes) == 1, f"三顆膠片的結構不一樣:{shapes}"
+    assert "style=" not in inner, "膠片裡有 inline 樣式 —— 一顆有、另外兩顆沒有,就是同一列兩種規格"
 
-    inline = re.findall(r'<div class="(?:stat|k|x|y)"[^>]*(style="[^"]*")', inner)
-    assert not inline, (
-        f"即時指標裡還有 inline 樣式:{inline}。"
-        "一格有、另外兩格沒有,就是同一列出現兩種規格。"
-        "要改就改 `.stat` / `.stat .x`,三格一起改。")
+    picks = re.findall(r"\.hst[^{]*:(?:nth-child|last-child|first-child)[^{]*\{", css)
+    assert not picks, f"有只選到其中一顆的 `.hst` 規則:{picks}"
 
-    picks = re.findall(r"\.stat[^{]*:(?:nth-child|last-child|first-child)[^{]*\{",
-                       css)
-    assert not picks, (
-        f"有只選到其中一格的 `.stat` 規則:{picks}。"
-        "三個指標要長得一樣,個別挑一格改就是在製造不一致。")
+    wrap = _decl(css, ".hstats", "flex-wrap")
+    assert "wrap" in wrap, "`.hstats` 沒有 flex-wrap:wrap —— 375px 會水平溢出"
+    assert '<div class="strip">' not in html, "舊的 `.strip` 標記還在 —— 同一組指標出現兩份"
+
+
+def test_the_chart_comes_right_after_the_hero() -> None:
+    """圖表緊接 hero —— 使用者說圖表是「重中之重」。
+
+    `實測`(2026-12-20 改之前,375px):圖表從 776px 才開始,第一屏(812)
+    只看得到 header、hero 與三張卡。這條量的是 `<main>` 裡**看得到的頂層區塊順序**,
+    不是某個字串在不在。
+    """
+    html = INDEX.read_text(encoding="utf-8")
+    main = re.search(r"<main>(.*?)</main>", html, re.S).group(1)
+    tops = re.findall(r'^<(section|div|details) ([^>]*)>', main, re.M)
+    order = []
+    for tag, attrs in tops:
+        m = re.search(r'id="(\w+)"', attrs) or re.search(r'class="(\w+)', attrs)
+        order.append(m.group(1) if m else tag)
+    order = [o for o in order if o != "err"]
+    assert order[:3] == ["hero", "chartpanel", "duo"], f"頂層區塊順序:{order}"
+
+
+def test_canvas_heights_and_the_js_fallback_are_one_set_of_numbers(css: str) -> None:
+    """canvas 的 CSS 高度與 JS 保底 `chartFallbackH()` 必須是同一組數字。
+
+    JS 量不到 `clientHeight` 時才用保底;兩邊各寫一份而沒有人對帳,
+    就是這個 repo 最常出的 bug 家族(同一份事實 N 個定義)。
+    斷點:預設 340、≤560 240、≥1100 380、≥1100 且 ≥920 高 440。
+    """
+    html = INDEX.read_text(encoding="utf-8")
+    fn = re.search(r"function chartFallbackH\(\)\{(.*?)\n\}", html, re.S)
+    assert fn, "找不到 chartFallbackH()"
+    body = fn.group(1)
+    assert html.count("cv.clientHeight||chartFallbackH()") == 2, "月圖與週線圖都要用同一個保底"
+
+    def css_h(media_pat: str) -> int:
+        m = re.search(media_pat + r"\{[^@]*?\bcanvas\{height:(\d+)px", html, re.S)
+        assert m, f"找不到 {media_pat} 裡的 canvas 高度"
+        return int(m.group(1))
+    base = int(re.search(r"\n  canvas\{width:100%;height:(\d+)px", html).group(1))
+    narrow = css_h(r"@media\(max-width:560px\)")
+    wide = css_h(r"@media\(min-width:1100px\)")
+    tall = css_h(r"@media\(min-width:1100px\) and \(min-height:920px\)")
+    assert (base, narrow, wide, tall) == (340, 240, 380, 440), (base, narrow, wide, tall)
+    assert f"w<=560) return {narrow}" in body
+    assert f"h>=920?{tall}:{wide}" in body
+    assert f"return {base};" in body
+    assert "w>=1100" in body and "w<=560" in body
+
+
+def test_the_wide_layout_falls_back_to_one_column_without_the_regime_panel() -> None:
+    """≥1100 時回撤與體制並排;體制抓不到(沒有 `.on`)時回撤要佔滿整列。
+
+    兩欄寫死的話,體制失敗即靜默 → 右邊空一整塊,看起來像壞掉。
+    退回條件跟著**面板真的有沒有顯示**走(`#regimepanel.on`),不是另外一個旗標。
+    """
+    html = INDEX.read_text(encoding="utf-8")
+    wide = re.search(r"@media\(min-width:1100px\)\{(.*?)\n  \}", html, re.S).group(1)
+    assert re.search(r"\.duo\{display:grid;grid-template-columns:minmax\(0,1fr\);", wide), \
+        "`.duo` 的預設必須是單欄"
+    assert re.search(r"\.duo:has\(#regimepanel\.on\)\{grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\)\}", wide), \
+        "只有體制面板顯示時才兩欄"
+    a = html.index('<div class="duo">')
+    b = html.index('<details class="block">', a)
+    inside = html[a:b]
+    assert 'id="regimepanel"' in inside and "回撤賠率脈絡" in inside, "回撤與體制都要在 .duo 裡"
 
 
 # ==========================================================================

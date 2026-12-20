@@ -43,7 +43,8 @@
     --sans:"Inter",system-ui,-apple-system,"PingFang TC","Noto Sans TC",sans-serif;
     --mono:"SF Mono",ui-monospace,"JetBrains Mono","Roboto Mono",Menlo,Consolas,monospace;
 
-    /* 版面:一個寬度、一個水平內距、一個區塊間距、一個區塊內距。 */
+    /* 版面:一個寬度、一個水平內距、一個區塊間距、一個區塊內距。
+       --wrap 在 ≥1100px 由第四個斷點改成 1180px(見檔尾 @media),其餘寬度維持 760px。 */
     --wrap:760px; --pad-x:18px; --gap:12px; --pad:16px;
     /* 圓角兩階:區塊用 --r,區塊【裡面】的小元件用 --r-sm。
        改之前這裡有 11 種圓角(20/17/15/14/13/11/9/8/7/5/4),
@@ -217,21 +218,32 @@
     background:rgba(251,191,36,.10);border-left:3px solid var(--amber);color:var(--amber)}
   .defnote.on{display:block}
 
-  /* ── 3. 即時指標:三等分,等寬等高,標籤位置一致 ───────────────── */
-  .strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
-    gap:var(--gap);margin-top:var(--gap)}
-  .stat{background:var(--surf);border:1px solid var(--line);border-radius:var(--r);
-    padding:var(--pad);display:flex;flex-direction:column;gap:5px}
-  .stat .k{font:600 var(--fz-lab) var(--sans);color:var(--muted)}
-  .stat .x{font:700 var(--num-s) var(--mono);font-variant-numeric:tabular-nums;
-    margin-top:auto}
-  /* 「資料更新」那一格的值是文字(剛剛 / 3 小時前),不是數字 ——
+  /* ── 3. 即時指標:hero 裡的一列膠片(2026-12-20 由三張卡縮成) ─────
+     原本是 hero 下面三張等寬卡,手機上直排佔 244px、把圖表推出第一屏;
+     而其中兩個數字(VIX 值、乖離)hero 裡已經寫過。縮成膠片、不刪:
+     三組 id 與 render() 的寫入完全不變,只在這裡才有的東西
+     (VIX 風險色、盤中時刻、站上/跌破均線、剛剛/離線快取、資料來源)都還在。
+     三顆共用同一套規則,不得有只給其中一顆的特例。 */
+  .hstats{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .hst{flex:1 1 150px;min-width:0;background:var(--surf);border:1px solid var(--line);
+    border-radius:var(--r-sm);padding:7px 10px;display:flex;flex-direction:column;gap:2px}
+  .hst .hl{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+  .hst .k{font:600 var(--fz-lab) var(--sans);color:var(--muted)}
+  .hst .x{font:700 var(--fz-h) var(--mono);font-variant-numeric:tabular-nums}
+  /* 「更新」那一顆的值是文字(剛剛 / 離線快取),不是數字 ——
      等寬字沒有中文,那兩個字會掉到另一套字體。規則是「等寬只給數字」。 */
   #sfresh{font-family:var(--sans)}
-  .stat .y{font:400 var(--fz-note) var(--sans);color:var(--faint)}
+  .hst .y{font:400 var(--fz-note) var(--sans);color:var(--faint);overflow-wrap:anywhere}
+  /* 窄於 700:三顆並排成一列(標籤 / 數值 / 說明 三行直排),不是各佔一整列 ——
+     各佔一列時 hero 多出約 140px,圖表又被推回第一屏外面(`實測` 375px:702 vs 這樣排的 ~590)。 */
+  @media(max-width:699px){
+    .hst{flex:1 1 0;padding:6px 8px}
+    .hst .hl{flex-direction:column;align-items:flex-start;gap:0}
+  }
 
   /* ── 4. 歷史圖表 ───────────────────────────────────────────────────
-     桌機高 340px、手機 240px;JS 繪圖讀 clientHeight,讓 CSS 高與繪圖高 1:1 一致,
+     桌機高 340px、手機 240px、寬螢幕(≥1100)380px、寬且高(≥920)440px;
+     JS 繪圖讀 clientHeight(讀不到時用 chartFallbackH(),與這裡同一組數字),讓 CSS 高與繪圖高 1:1 一致,
      修掉原本 190px vs 200 的壓扁。 */
   .chartmode{font:500 var(--fz-note) var(--sans);color:var(--faint);margin-left:6px}
   .chartmode:empty{display:none}
@@ -360,6 +372,19 @@
      「逐字照抄」這個意思由底色表達就夠了,不必靠等寬字。 */
   .flag .fbody code,.frule code{font:500 var(--fz-note) var(--sans);background:var(--surf2);
     padding:1px 6px;border-radius:5px;color:var(--teal);font-variant-numeric:tabular-nums}
+  /* 未觸發的那幾條合成一個群組(2026-12-20)。已觸發與沒得判斷的仍各自一列、
+     門檻露在外面 —— 這個群組只收「確定沒事」的。群組 summary 不是 .flag>summary
+     的三欄 grid,自己一套 flex,所以不會有「子元素沒欄位可站」那個問題。 */
+  .flaggrp{border:1px solid var(--line);border-radius:var(--r-sm);margin-bottom:6px;transition:border-color .15s}
+  .flaggrp:has(>summary:hover){border-color:var(--teal)}
+  .flaggrp>summary{display:flex;justify-content:space-between;align-items:center;gap:10px;
+    padding:9px 12px;cursor:pointer;list-style:none;font:600 var(--fz-body) var(--sans);color:var(--muted);
+    transition:color .15s,opacity .15s}
+  .flaggrp>summary::-webkit-details-marker{display:none}
+  .flaggrp>summary:active{opacity:.82}
+  .flaggrp>summary:hover,.flaggrp[open]>summary{color:var(--text)}
+  .flaggrp[open]>summary .mk{transform:rotate(45deg)}
+  .flaggrp>.grpbody{padding:0 8px 2px}
 
   /* ── 7. 技術說明與資料設定:兩個一模一樣的收合區,預設收合 ───────── */
   details.block{padding:0 var(--pad);transition:border-color .15s}
@@ -424,7 +449,7 @@
     /* 腿佔滿右欄的第 1–4 列(標籤、數字、判讀、資料日期那四列)。 */
     .hero>.legs{grid-column:2;grid-row:1/5;align-self:center;
       grid-template-columns:minmax(0,1fr);gap:16px}
-    .hero>.tempwrap,.hero>.defnote,.hero>.rule{grid-column:1/-1}
+    .hero>.tempwrap,.hero>.defnote,.hero>.rule,.hero>.hstats{grid-column:1/-1}
     /* hero 最底下那條帶子原本兩行都靠左,右半邊空著 —— 桌面截圖上
        看起來像沒寫完。改成一列兩端:左邊是狀態,右邊是那句免責。 */
     .hero>.templab{grid-column:1;align-self:baseline}
@@ -435,11 +460,6 @@
     .hero>.r-legs{display:none}
   }
   @media(max-width:560px){
-    .strip{grid-template-columns:minmax(0,1fr)}
-    .stat{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
-    .stat .k{flex:1 0 auto}
-    .stat .x{margin-top:0}
-    .stat .y{flex:1 0 100%}
     canvas{height:240px}
   }
   @media(max-height:500px) and (orientation:landscape){
@@ -450,6 +470,29 @@
     .flag>summary{grid-template-columns:14px 1fr;row-gap:2px}
     .flag .fd{grid-column:2;text-align:left}
     .flag .fbody{padding-left:12px}
+  }
+  /* ⚠ 第四個斷點:電腦版(2026-12-20)。1100 以下的行為與之前完全相同。
+     1280 螢幕上原本內容只用中間 720px,兩側整片空白;圖表是使用者最常看的那一塊,
+     卻和其他區塊一樣窄。這一階做三件事:
+       1. 加寬到 1180px,hero 改三欄 [答案][兩腿][即時指標直排]
+       2. 圖表 380px(筆電 1280×800 第一屏放得下總覽軸);視窗夠高才 440px
+       3. 回撤與體制並排(.duo);體制抓不到時 .duo 退回單欄
+     數字的來歷:1100 時 hero 左欄仍有約 434px 給 64px 的大數字,不會換行。 */
+  @media(min-width:1100px){
+    :root{--wrap:1180px}
+    .hero{grid-template-columns:minmax(0,1fr) minmax(0,280px) minmax(0,260px)}
+    .hero>.hstats{grid-column:3;grid-row:1/5;align-self:center;
+      flex-direction:column;margin-top:0;gap:6px}
+    .hero>.hstats>.hst{flex:0 0 auto}
+    .hero>.note{grid-column:2/-1;align-self:baseline}
+    canvas{height:380px}
+    .duo{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap);
+      align-items:start;margin-top:var(--gap)}
+    .duo:has(#regimepanel.on){grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+    .duo>.block{margin-top:0}
+  }
+  @media(min-width:1100px) and (min-height:920px){
+    canvas{height:440px}
   }
 </style>
 </head>
@@ -512,6 +555,15 @@
     </div>
   </div>
 
+
+  <!-- 即時指標:三顆膠片(原本是 hero 下面三張卡)。id 不變,render() 照舊寫。
+       <700 在兩條腿下面橫排;700–1099 橫跨整列;≥1100 是 hero 第三欄、直排。 -->
+  <div class="hstats">
+    <div class="hst"><div class="hl"><span class="k">VIX</span><span class="x" id="svix">··</span></div><div class="y" id="svixd"></div></div>
+    <div class="hst"><div class="hl"><span class="k">S&amp;P / MA12</span><span class="x" id="sma">··</span></div><div class="y" id="smad"></div></div>
+    <div class="hst"><div class="hl"><span class="k">更新</span><span class="x" id="sfresh">··</span></div><div class="y" id="sfreshd"></div></div>
+  </div>
+
   <div class="rule"></div>
 
   <div class="templab"><span>風險溫度 <b id="tempstate">·</b></span></div>
@@ -519,11 +571,6 @@
 </section>
 
 
-<div class="strip">
-  <div class="stat"><div class="k">VIX 現值</div><div class="x" id="svix">··</div><div class="y" id="svixd"></div></div>
-  <div class="stat"><div class="k">S&P / MA12</div><div class="x" id="sma">··</div><div class="y" id="smad"></div></div>
-  <div class="stat"><div class="k">資料更新</div><div class="x" id="sfresh">··</div><div class="y" id="sfreshd"></div></div>
-</div>
 
 <div class="block" id="chartpanel">
   <h2>
@@ -551,6 +598,8 @@
   <div class="note cn" id="chartnote">色柱是月頻引擎算出的歷史現金水位;圖表只供脈絡，不改變上方的現金水位。</div>
 </div>
 
+<!-- 回撤與體制:≥1100px 並排;體制抓不到(沒有 .on)時退回單欄。 -->
+<div class="duo">
 <div class="block">
   <h2><span class="ht">回撤賠率脈絡</span> <span class="lg">距高點 · 基準率 since 1928</span></h2>
   <div class="ddnow">
@@ -585,6 +634,7 @@
   <div id="flaglist"></div>
   <div class="oddnote" id="regimenote"></div>
 </div>
+</div>
 
 <details class="block">
   <summary><span>運作邏輯與誠實邊界</span><span class="mk">＋</span></summary>
@@ -607,7 +657,7 @@
   <div class="fine">
     <p>趨勢腿資料來源,由新鮮到穩定<b>自動逐層退回</b>,不會斷線:</p>
     <p style="margin-top:8px">① <b>每日 · 自有 Worker</b>(選填網址)— 自架 Cloudflare Worker,最優先。<br>② <b>即時 · TwelveData</b>(選填金鑰)— 想要盤中即時、且願自備免費 key 才需要。<br>③ <b>每日 · 本專案鏡像</b>(<b>預設、免金鑰、免代理</b>)— 本專案的每日自動流程在伺服器端抓 Yahoo ^GSPC 日K,把每月最後一個交易日的收盤發布出來,瀏覽器直接讀。<b>兩欄都留空就走這條</b>,趨勢腿反映到昨收。<br>④ <b>每日 · Yahoo ^GSPC 經 CORS 代理</b>— 只在③抓不到時才試,會依序試 <code>query1/query2</code> 兩個主機 × <code>corsproxy.io</code> 代理。<b>2026-10-19 實測:免費代理已全部失效</b>(corsproxy.io 轉為需 API key、allorigins 持續逾時已移除),留著是因為它哪天可能會回來。<br>⑤ <b>月頻 · Shiller</b>(最終保底)— 前面全部失敗時才用,永遠可用,但那是<b>月均價</b>定義、與回測基準不同,畫面會顯示警示列。</p>
-    <p style="margin-top:9px;color:var(--faint)">目前實際來源顯示在上方「資料更新」欄。③讀的是 <code>raw.githubusercontent.com</code>,它送 <code>ACAO: *</code>,所以不需要代理也不需要金鑰 —— <b>每日新鮮度不必填任何東西就有</b>。④才是跨網域抓取,被你的瀏覽器或代理擋下會自動往下退,功能不會壞。每個請求都有逾時(單次 7 秒、整段 12 秒上限),死掉的來源不會拖住頁面。①②是進階覆寫:只有想要盤中即時、或不想依賴本專案的發布流程時才需要填。</p>
+    <p style="margin-top:9px;color:var(--faint)">目前實際來源顯示在上方「更新」那一顆膠片。③讀的是 <code>raw.githubusercontent.com</code>,它送 <code>ACAO: *</code>,所以不需要代理也不需要金鑰 —— <b>每日新鮮度不必填任何東西就有</b>。④才是跨網域抓取,被你的瀏覽器或代理擋下會自動往下退,功能不會壞。每個請求都有逾時(單次 7 秒、整段 12 秒上限),死掉的來源不會拖住頁面。①②是進階覆寫:只有想要盤中即時、或不想依賴本專案的發布流程時才需要填。</p>
     <div class="frow">
       <input id="workerurl" type="text" autocomplete="off" spellcheck="false" placeholder="(選填)你的 Cloudflare Worker 網址 — 進階覆寫">
       <button id="saveworker">儲存</button>
@@ -1000,11 +1050,20 @@ function verdictText(c){
 }
 
 let _lastHist=null,_rzTimer=null,_drawRetry=0;
+// canvas 量不到高度(還沒排版、祖先被藏)時的保底。數字與 CSS 的 canvas 高度
+// 是同一組(340 / 窄 240 / 寬 380 / 寬且高 440),由 test_pwa_layout 對帳 ——
+// 兩邊各寫一份而沒人對帳,就是這個 repo 最常見的 bug。
+function chartFallbackH(){
+  const w=window.innerWidth||0, h=window.innerHeight||0;
+  if(w>0&&w<=560) return 240;
+  if(w>=1100) return h>=920?440:380;
+  return 340;
+}
 function drawChart(hist){
   if(hist){_lastHist=hist;_drawRetry=0;} else hist=_lastHist;
   if(!hist)return;
   const cv=$("chart"),dpr=window.devicePixelRatio||1;
-  const W=cv.clientWidth,H=cv.clientHeight||(window.innerWidth<=560?240:340);
+  const W=cv.clientWidth,H=cv.clientHeight||chartFallbackH();
   if(W<=0){
     // 版面還沒成形(首次載入時真的會發生,實測過)。
     // 不能靜靜放棄 —— 那會留下一張永久空白的圖表,而且復原只能靠 ResizeObserver,
@@ -1284,9 +1343,9 @@ function render(data,fetchedAt,fromCache){
   $("sfresh").title="資料抓取時間:"+new Date(fetchedAt).toLocaleString();
   $("sfreshd").textContent=`${data.src||"S&P "+sLast.ym}`;
   // ⚠ 這裡曾經以 `data.src` 開頭(「每日 · 本專案鏡像 · S&P …」),
-  //    而下面「資料更新」那張卡的 #sfreshd 寫的是【逐字相同】的那串。
+  //    而「更新」那顆膠片的 #sfreshd 寫的是【逐字相同】的那串。
   //    同一句話出現在同一個畫面的兩個地方,而且沒有任何一方是另一方的補充。
-  //    來源與頻率留在那張卡(它的標題就是「資料更新」);這一行只說資料時點。
+  //    來源與頻率留在那顆膠片(它的標籤就是「更新」);這一行只說資料時點。
   $("asof").textContent=`S&P ${sLast.ym} · VIX→${vLast.close.toFixed(1)} (${vLast.ym}${vixTag?" "+vixTag:""})`+(fromCache?" · 離線":"");
   _lastHist=hist;
   setChartCoreYM(newest);
@@ -1474,7 +1533,7 @@ function renderRegime(s){
   $("warnband").textContent=warn.band||"";
   $("warnband").style.color=n===0?"var(--teal)":(n<=2?"var(--amber)":"var(--orange)");
 
-  $("flaglist").innerHTML=warn.flags.map(f=>{
+  const flagHtml=f=>{
     const cls="flag"+(f.triggered?" on":"")+(f.ok?"":" na");
     // 已觸發(或沒得判斷)的那幾條,把門檻/狀態直接露在外面 —— 要點開才看得到
     // 的條件,等於沒有寫。沒觸發的仍然收起來,否則六條全攤開會變成雜訊牆。
@@ -1489,7 +1548,21 @@ function renderRegime(s){
       +'<div class="fbody"><b>為什麼要看:</b>'+esc(f.why)
       +'<br><b>觸發條件:</b><code>'+esc(f.rule)+'</code>'
       +'<br><b>來源:</b>'+esc(f.source)+'</div></details>';
-  }).join("");
+  };
+  // 2026-12-20:「確定沒事」的那幾條(ok 且未觸發)合成一個群組,其餘照舊各自一列。
+  // ⚠ 群組只收 ok&&!triggered。沒得判斷(!ok)絕不能進群組 ——
+  //   「缺資料」被收進「未觸發」那一行,就是缺資料與沒觸發長得一樣。
+  // 寬螢幕(≥1100,回撤與體制並排)預設展開:那裡有空間,一眼看得到每條離門檻多遠。
+  const loud=warn.flags.filter(f=>f.triggered||!f.ok);
+  const quiet=warn.flags.filter(f=>f.ok&&!f.triggered);
+  const wide=(window.innerWidth||0)>=1100;
+  $("flaglist").innerHTML=loud.map(flagHtml).join("")
+    +(quiet.length
+      ? '<details class="flaggrp"'+(wide?' open':'')+'><summary class="gsum">'
+        +'<span class="gl">'+(loud.length?'其餘 ':'')+quiet.length+' 條'+(loud.length?'':'都')+'未觸發</span>'
+        +'<span class="mk">＋</span></summary>'
+        +'<div class="grpbody">'+quiet.map(flagHtml).join("")+'</div></details>'
+      : "");
 
   $("regimenote").innerHTML=
     "<b>這一塊不改變上方的現金水位。</b>上方是已回測 440 個月的聯集訊號;"
@@ -1833,7 +1906,7 @@ function drawWeeklyChart(){
   const st=wkState();
   if(!st.data||!st.data.rows.length)return;
   const cv=$("chart"), dpr=window.devicePixelRatio||1;
-  const W=cv.clientWidth, H=cv.clientHeight||(window.innerWidth<=560?240:340);
+  const W=cv.clientWidth, H=cv.clientHeight||chartFallbackH();
   if(W<=0){
     // 背景分頁載入時寬度是 0:重試走 scheduleWeeklyDraw,主圖與總覽軸一起補畫
     if(st.retry++ < 20) setTimeout(()=>scheduleWeeklyDraw(),100);
