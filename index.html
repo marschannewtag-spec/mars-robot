@@ -484,7 +484,7 @@
     .hero>.hstats{grid-column:3;grid-row:1/5;align-self:center;
       flex-direction:column;margin-top:0;gap:6px}
     .hero>.hstats>.hst{flex:0 0 auto}
-    .hero>.note{grid-column:2/-1}
+    .hero>.note{grid-column:2/-1;align-self:baseline}
     canvas{height:380px}
     .duo{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap);
       align-items:start;margin-top:var(--gap)}
@@ -1055,7 +1055,7 @@ let _lastHist=null,_rzTimer=null,_drawRetry=0;
 // 兩邊各寫一份而沒人對帳,就是這個 repo 最常見的 bug。
 function chartFallbackH(){
   const w=window.innerWidth||0, h=window.innerHeight||0;
-  if(w<=560) return 240;
+  if(w>0&&w<=560) return 240;
   if(w>=1100) return h>=920?440:380;
   return 340;
 }
