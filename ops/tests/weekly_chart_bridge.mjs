@@ -469,6 +469,8 @@ function chartSnapshot() {
     navHasNaN: otherRec.log.hasNaN,
     navStrokeCount: otherRec.log.strokes.length,
     navFillColors: [...new Set(otherRec.log.fillRects.map((r) => r.fillStyle))],
+    navFillsAreCashStrips: st.data ? otherRec.log.fillRects.length > 0 && otherRec.log.fillRects.every((r) =>
+      Object.values(st.data.mMap).some((m) => m.cash > 0 && w.riskColor(m.cash) === r.fillStyle)) : null,
   };
 }
 
@@ -514,18 +516,23 @@ if (scenario === "interactions") {
 
   // 線性→對數過渡:用可控時鐘(performance.now)驅動,不賭牆鐘 25ms 與 220ms 的競速。
   // 有 matchMedia 且沒要求減少動態時要經過中間態,跑完必須正好落在對數刻度上;反向亦同。
+  // rAF 也改成手動佇列:時鐘不動時不會用 setTimeout(0) 一直空轉重畫,每推一次時鐘只跑一幀
   const origMM = w.matchMedia;
   let fakeT = 1000;
   const origPerfNow = w.performance.now;
+  const origRaf = w.requestAnimationFrame;
+  let rafQ = [];
+  w.requestAnimationFrame = (cb) => { rafQ.push(cb); return rafQ.length; };
+  const frame = async () => { const q = rafQ; rafQ = []; q.forEach((cb) => cb(fakeT)); await flush(); };
   Object.defineProperty(w.performance, "now", { value: () => fakeT, configurable: true, writable: true });
   const spYs = () => rec.log.strokes.find((s) => s.strokeStyle === "#FFFFFF")?.points.slice(0, 5).map((p) => p[1]) || [];
   w.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {} });
   btnScale("log").click();
-  await flush();                 // 第一幀:k=0
-  fakeT += 110;  await flush();  // 過一半
+  await frame();                 // 第一幀:k=0
+  fakeT += 110;  await frame();  // 過一半
   const midMix = st.scaleMix;
   const midYs = spYs();
-  fakeT += 300;  await flush();  // 跑完
+  fakeT += 300;  await frame();  // 跑完
   const afterAnimLog = {
     mixAfter: st.scaleMix === undefined ? null : st.scaleMix,
     midMix: typeof midMix === "number" ? midMix : null,
@@ -533,18 +540,20 @@ if (scenario === "interactions") {
     ys: spYs(),
   };
   btnScale("linear").click();
-  await flush(); fakeT += 110; await flush();
+  await frame(); fakeT += 110; await frame();
   const backMid = st.scaleMix;
-  fakeT += 300; await flush();
+  fakeT += 300; await frame();
   const afterAnimBack = { midMix: typeof backMid === "number" ? backMid : null, mixAfter: st.scaleMix === undefined ? null : st.scaleMix, ys: spYs() };
   // 偏好減少動態:時鐘不動也要立刻落到目標刻度(有插值的話會停在 mix=from 的數值上)
-  btnScale("log").click(); await flush(); fakeT += 400; await flush();   // 先回到對數
+  btnScale("log").click(); await frame(); fakeT += 400; await frame();   // 先回到對數
   w.matchMedia = (q) => ({ matches: /reduce/.test(q), addListener() {}, removeListener() {} });
   btnScale("linear").click();
-  await flush(); await flush();
+  await frame(); await frame();
   const reducedMixAfterFlush = st.scaleMix === undefined ? null : st.scaleMix;
   const afterReducedLinearYs = spYs();
   w.matchMedia = origMM;
+  rafQ = [];
+  w.requestAnimationFrame = origRaf;
   Object.defineProperty(w.performance, "now", { value: origPerfNow, configurable: true, writable: true });
 
   // 挑 3 個關鍵日期(2008-10 金融海嘯、2020-03 疫情、最後一週),比對十字線讀數與色帶顏色
@@ -659,7 +668,15 @@ if (scenario === "interactions") {
   // 底部總覽軸:拖中間 = 平移、拖兩側 = 改區間、點視窗外 = 放開時跳過去;
   // 都要清掉區間鈕狀態、夾回十字線、且不寫 #chartlive
   const nv = el("chartnav");
-  const pe = (type, x, extra = {}) => nv.dispatchEvent(new w.MouseEvent(type, { clientX: x, clientY: 20, bubbles: true, button: 0, ...extra }));
+  // jsdom 沒有 PointerEvent:用 MouseEvent 再補上 pointerId / isPrimary / pointerType,多指隔離才量得到
+  const pe = (type, x, extra = {}) => {
+    const ev = new w.MouseEvent(type, { clientX: x, clientY: extra.clientY ?? 20, bubbles: true, cancelable: true, button: 0 });
+    for (const [k, v] of Object.entries({ pointerId: 1, isPrimary: true, pointerType: "mouse", ...extra })) {
+      if (k !== "clientY") Object.defineProperty(ev, k, { value: v });
+    }
+    nv.dispatchEvent(ev);
+    return ev;
+  };
   const pressedNow = () => [...bar.querySelectorAll("[data-range]")].map((b) => b.getAttribute("aria-pressed"));
   const hoverInView = () => st.hoverIdx >= Math.floor(st.start) && st.hoverIdx <= Math.ceil(st.end);
   btnRange("8y").click();
@@ -710,6 +727,41 @@ if (scenario === "interactions") {
   pe("pointerdown", narrowX); pe("pointermove", narrowX + 30); pe("pointerup", narrowX + 30);
   await flush();
   const navNarrow = { span: st.end - st.start, moved: st.start - 500 };
+  // 多指:第一指拖曳中,第二指(非主要、不同 id)的按下與移動都不准插手
+  btnRange("8y").click();
+  await flush();
+  g = w.weeklyNavGeom(nv);
+  const mpBefore = { start: st.start, end: st.end };
+  const mx = (g.xOf(st.start) + g.xOf(st.end)) / 2;
+  pe("pointerdown", mx, { pointerId: 1, pointerType: "touch" });
+  pe("pointerdown", g.xOf(10), { pointerId: 2, isPrimary: false, pointerType: "touch" });
+  // 往左移(8 年視窗貼著右緣,往右移會被夾住而看不出有沒有被搶)
+  pe("pointermove", mx - 300, { pointerId: 2, pointerType: "touch" });
+  const mpAfterSecond = { start: st.start, end: st.end };
+  pe("pointermove", mx - 60, { pointerId: 1, pointerType: "touch" });
+  pe("pointerup", mx - 60, { pointerId: 1, pointerType: "touch" });
+  await flush();
+  const navMulti = { before: mpBefore, afterSecond: mpAfterSecond, after: { start: st.start, end: st.end }, expected: -60 / g.iw * (rows.length - 1) };
+  // 觸控斜向上下捲頁(dx 14 已過門檻、但 dy 30 更大):方向判定必須擋下來
+  btnRange("8y").click();
+  await flush();
+  const diagBefore = { start: st.start, end: st.end };
+  const dx0 = (g.xOf(st.start) + g.xOf(st.end)) / 2;
+  pe("pointerdown", dx0, { pointerType: "touch", clientY: 20 });
+  pe("pointermove", dx0 - 14, { pointerType: "touch", clientY: 50 });
+  pe("pointercancel", dx0 - 14, { pointerType: "touch", clientY: 50 });
+  await flush();
+  const navDiagonal = { before: diagBefore, after: { start: st.start, end: st.end }, range: st.range };
+  // 觸控的小幅橫向抖動(dx 7、dy 1,未過 10px 觸控門檻):不准平移
+  pe("pointerdown", dx0, { pointerType: "touch", clientY: 20 });
+  pe("pointermove", dx0 - 7, { pointerType: "touch", clientY: 21 });
+  pe("pointerup", dx0 - 7, { pointerType: "touch", clientY: 21 });
+  await flush();
+  const navJitter = { before: diagBefore, after: { start: st.start, end: st.end }, range: st.range };
+  // 滑鼠拖曳的 pointerdown 要擋掉預設行為(不選取文字);觸控不擋(留給捲頁)
+  const mouseDown = pe("pointerdown", dx0, { pointerType: "mouse" }); pe("pointerup", dx0, { pointerType: "mouse" });
+  const touchDown = pe("pointerdown", dx0, { pointerType: "touch" }); pe("pointerup", dx0, { pointerType: "touch" });
+  const navDefaults = { mousePrevented: mouseDown.defaultPrevented, touchPrevented: touchDown.defaultPrevented };
   const liveAfterNav = el("chartlive").textContent;
   // 鍵盤對等:PageDown/PageUp 平移半頁、區間長度不變;Shift+方向鍵十字線跳 52 週
   btnRange("15y").click();
@@ -781,6 +833,10 @@ if (scenario === "interactions") {
     navRightHandle,
     navLeftHandle,
     navNarrow,
+    navMulti,
+    navDiagonal,
+    navJitter,
+    navDefaults,
     navKeyboard,
     shiftKeys,
     liveBeforeNav,
@@ -792,19 +848,26 @@ if (scenario === "interactions") {
   // 刻度過渡進行到一半時退回月圖、之後資料又回來:不准殘留「半線性半對數」的混合比例
   const savedData = st.data;
   let fakeT2 = 5000;
+  const origPerfNow2 = w.performance.now, origRaf2 = w.requestAnimationFrame;
+  let rafQ2 = [];
+  w.requestAnimationFrame = (cb) => { rafQ2.push(cb); return rafQ2.length; };
+  const frame2 = async () => { const q = rafQ2; rafQ2 = []; q.forEach((cb) => cb(fakeT2)); await flush(); };
   Object.defineProperty(w.performance, "now", { value: () => fakeT2, configurable: true, writable: true });
   w.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {} });
   bar.querySelector('[data-scale="log"]').click();
-  await flush(); fakeT2 += 110; await flush();
+  await frame2(); fakeT2 += 110; await frame2();
   const mixBeforeFallback = st.scaleMix;
   const navShownBeforeFallback = el("chartnav").hidden === false;
   w.fallbackMonthlyChart();
   await flush();
   out.interactions.afterFallback = { navShownBefore: navShownBeforeFallback, navHidden: el("chartnav").hidden, barOn: el("chartbar").classList.contains("on") };
   w.initWeeklyChart(savedData);
-  fakeT2 += 1000; await flush();
+  fakeT2 += 1000; await frame2(); await frame2();
   out.interactions.afterReinit = { mixBeforeFallback: typeof mixBeforeFallback === "number" ? mixBeforeFallback : null, mixAfter: st.scaleMix === undefined ? null : st.scaleMix, scale: st.scale };
   w.matchMedia = origMM;
+  rafQ2 = [];
+  w.requestAnimationFrame = origRaf2;
+  Object.defineProperty(w.performance, "now", { value: origPerfNow2, configurable: true, writable: true });
 }
 
 if (scenario === "visibility_refresh") {

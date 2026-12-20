@@ -789,7 +789,7 @@ def test_navigator_draws_without_nan_and_only_uses_cash_colours(ok_run: dict) ->
     ch = ok_run["chart"]
     assert not ch["navHasNaN"], "總覽軸繪圖產生了 NaN"
     assert ch["navStrokeCount"] > 0, "總覽軸沒有畫出縮影"
-    assert ch["navFillColors"] and all(c.startswith("rgb(") for c in ch["navFillColors"]), ch["navFillColors"]
+    assert ch["navFillsAreCashStrips"], f"總覽軸的實色塊不是 cash>0 月份的 riskColor:{ch['navFillColors']}"
 
 
 def test_new_canvas_colours_are_tied_to_root_tokens(html: str) -> None:
@@ -828,3 +828,28 @@ def test_fallback_mid_transition_leaves_no_half_scale_behind(interactions_run: d
     r = interactions_run["interactions"]["afterReinit"]
     assert r["mixBeforeFallback"] is not None and 0 < r["mixBeforeFallback"] < 1, f"前提不成立:退回時不在過渡中:{r}"
     assert r["mixAfter"] is None, f"重新進週線後殘留混合比例:{r}"
+
+
+def test_navigator_ignores_a_second_finger(interactions_run: dict) -> None:
+    """第一指拖曳中,第二指(非主要、不同 pointerId)按下與移動都不准插手;第一指的平移照算。"""
+    m = interactions_run["interactions"]["navMulti"]
+    assert m["afterSecond"] == m["before"], f"第二指搶走了拖曳:{m}"
+    assert abs((m["after"]["start"] - m["before"]["start"]) - m["expected"]) < 1e-6, f"第一指平移量不對:{m}"
+
+
+def test_navigator_does_not_treat_a_diagonal_scroll_as_a_drag(interactions_run: dict) -> None:
+    """拇指上下捲頁常帶弧度:橫向已過門檻但縱向更大(dx 14、dy 30)→ 不准平移;
+    觸控的小幅橫向抖動(7px,未過 10px 觸控門檻)→ 也不准平移。"""
+    inter = interactions_run["interactions"]
+    d = inter["navDiagonal"]
+    assert d["after"] == d["before"] and d["range"] == "8y", f"斜向捲頁被當成橫拖:{d}"
+    j = inter["navJitter"]
+    assert j["after"] == j["before"] and j["range"] == "8y", f"觸控小幅抖動被當成拖曳:{j}"
+
+
+def test_mouse_drag_on_navigator_does_not_select_text(html: str, interactions_run: dict) -> None:
+    """滑鼠按下要擋預設(不選取文字),觸控不擋(留給上下捲頁);CSS 同時關掉選取。"""
+    d = interactions_run["interactions"]["navDefaults"]
+    assert d["mousePrevented"] is True and d["touchPrevented"] is False, d
+    rule = re.search(r"#chartnav\{([^}]*)\}", html)
+    assert rule and "user-select:none" in rule.group(1), "#chartnav 沒有 user-select:none"

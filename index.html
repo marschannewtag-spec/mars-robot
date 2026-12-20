@@ -265,7 +265,7 @@
   .chartreadout .mc{font-family:var(--mono);font-variant-numeric:tabular-nums lining-nums;font-weight:700}
   /* 底部總覽軸:全段縮影 + 可拖曳視窗。滑鼠與觸控用;鍵盤沿用主圖(方向鍵、Shift+方向鍵、PageUp/Down、+/−)。
      touch-action:pan-y —— 手指上下滑仍是捲頁,只有橫拖才是拖視窗。 */
-  #chartnav{height:44px;margin-top:6px;cursor:grab;touch-action:pan-y;
+  #chartnav{height:44px;margin-top:6px;cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none;
     background:var(--ink);border:1px solid var(--line)}
   @media (max-width:560px){#chartnav{height:36px}}
   @media (max-height:500px){#chartnav{height:28px}}
@@ -1985,9 +1985,10 @@ function drawWeeklyChart(){
       ctx.fillStyle=WEEKLY_COLORS.halo;
       ctx.beginPath(); ctx.arc(lastX,lastY,7,0,Math.PI*2); ctx.fill();
     }
+    ctx.restore();
+    // 實心點畫在裁切外:貼右緣時不被切成半圓(只突出 3.5px,碰不到 VIX 刻度字)
     ctx.fillStyle=WEEKLY_COLORS.text; ctx.strokeStyle=WEEKLY_COLORS.ink; ctx.lineWidth=1.5;
     ctx.beginPath(); ctx.arc(lastX,lastY,3.5,0,Math.PI*2); ctx.fill(); ctx.stroke();
-    ctx.restore();
   }else if(len===1){
     ctx.fillStyle=WEEKLY_COLORS.text;
     ctx.beginPath(); ctx.arc(xOf(0),yOf(rows[0][1]),3.5,0,Math.PI*2); ctx.fill();
@@ -2145,7 +2146,9 @@ function drawWeeklyNav(){
 function bindWeeklyNav(){
   const nv=$("chartnav"); if(!nv)return;
   const st=wkState();
-  const TH=4;   // 橫向移動超過 4px 才算拖曳:手指放上去準備上下捲頁時不動到視窗
+  // 橫向移動超過門檻、而且橫向比縱向多,才算拖曳。觸控門檻 10px(手機系統判定捲頁前
+  // 會先送幾個 pointermove;拇指上下滑常帶一點弧度),滑鼠 4px。
+  const thOf=t=>t==="touch"||t==="pen"?10:4;
   const apply=(s,e)=>{
     const b=clampWeeklyView(s,e,st.data.rows.length);
     if(b[0]===st.start&&b[1]===st.end)return;   // 沒動就不清區間鈕
@@ -2171,15 +2174,17 @@ function bindWeeklyNav(){
     else if(Math.abs(x-x1)<=grab) kind="r";
     else if(x>x0&&x<x1) kind="pan";
     else kind="jump";   // 點在視窗外:放開時(或開始橫拖時)才跳,上下捲頁不會誤觸
-    st.navDrag={id:e.pointerId,kind,x0:x,start0:st.start,end0:st.end,moved:false};
+    st.navDrag={id:e.pointerId,kind,x0:x,y0:e.clientY,th:thOf(e.pointerType),start0:st.start,end0:st.end,moved:false};
     try{ if(nv.setPointerCapture) nv.setPointerCapture(e.pointerId); }catch(err){}
+    if(e.pointerType==="mouse") e.preventDefault();   // 滑鼠拖曳不要順便選取頁面文字;觸控不擋,留給上下捲頁
   });
   nv.addEventListener("pointermove",e=>{
     const d0=st.navDrag;
     if(!d0||e.pointerId!==d0.id||!isWeeklyActive())return;
     const g=weeklyNavGeom(nv), len=st.data.rows.length, x=localX(e);
     if(!d0.moved){
-      if(Math.abs(x-d0.x0)<=TH)return;
+      const dx=Math.abs(x-d0.x0), dy=Math.abs(e.clientY-d0.y0);
+      if(dx<=d0.th||dx<dy)return;   // 還沒確定是橫拖(可能是上下捲頁,等瀏覽器的 pointercancel)
       d0.moved=true;
       if(d0.kind==="jump"){
         const span=st.end-st.start, c=g.idxOf(d0.x0);
@@ -2240,7 +2245,7 @@ function setWeeklyScale(scaleKey){
   const t0=performance.now(), dur=220;
   const step=()=>{
     if(id!==st.scaleAnim||!st.data)return;
-    const k=Math.min(1,(performance.now()-t0)/dur), e=1-Math.pow(1-k,3);
+    const k=Math.max(0,Math.min(1,(performance.now()-t0)/dur)), e=1-Math.pow(1-k,3);
     st.scaleMix=k>=1?null:from+(target-from)*e;
     drawWeeklyChart();
     if(k<1) window.requestAnimationFrame(step);
