@@ -94,6 +94,7 @@ def test_weekly_failure_silently_falls_back_to_monthly_without_touching_core(
     assert ch["chartmode"] == "月頻檢視", f"[{scenario}] 退回月圖時標題旁必須標「月頻檢視」:{ch['chartmode']!r}"
     assert not ch["chartbarOn"], f"[{scenario}] 月頻退回時週線控制列不該顯示"
     assert not ch["chartreadoutOn"], f"[{scenario}] 月頻退回時週線十字線讀數列不該顯示"
+    assert ch["chartnavHidden"] is True, f"[{scenario}] 月頻退回時底部總覽軸必須收起來,不留空白"
     assert not ch["chartstaleOn"], f"[{scenario}] 沒有週線資料時不該亮「週線舊」警告"
     # 1-H: 月頻退回時 #chartnote 改為月圖文案,且保留「不改變上方的現金水位」語意
     assert "不改變上方的現金水位" in ch["chartnoteText"], f"[{scenario}] 月圖退回漏掉誠實度文案:{ch['chartnoteText']!r}"
@@ -570,7 +571,7 @@ def test_range_scale_keyboard_zoom_and_vix_interactions(interactions_run: dict) 
     assert ch["canvasRole"] == "img"
     assert ch["canvasTabindex"] == "0"
     assert ch["canvasAriaDescribedby"] == "chartnote"
-    for key in ("ArrowLeft", "ArrowRight", "Home", "End", "+", "-", "Escape"):
+    for key in ("ArrowLeft", "ArrowRight", "Shift+ArrowLeft", "Shift+ArrowRight", "PageUp", "PageDown", "Home", "End", "+", "-", "Escape"):
         assert key in (ch["canvasAriaKeyshortcuts"] or ""), f"E5: aria-keyshortcuts 缺少 {key}"
     assert ch["chartstaleRole"] == "status", f"E2: #chartstale 缺少 role=status:{ch['chartstaleRole']!r}"
     assert ch["chartliveAriaLive"] == "polite", f"E2: #chartlive 缺少 aria-live=polite:{ch['chartliveAriaLive']!r}"
@@ -637,6 +638,7 @@ def test_single_row_boundary_never_divides_by_zero() -> None:
     got = _run("single_row")
     assert got["chart"]["weeklyActive"]
     assert not got["chart"]["hasNaN"], "單筆週線繪製產生了 NaN"
+    assert not got["chart"]["navHasNaN"], "單筆週線時底部總覽軸產生了 NaN"
     assert "2026-08-05" in got["chart"]["chartreadoutText"]
 
 
@@ -664,7 +666,7 @@ def test_codex_section_4_1_lists_new_chart_ids() -> None:
     sec = text[text.index("### 4.1"):text.index("### 4.2")]
     for dom_id in (
         "chart", "chartpanel", "chartmode", "chartasof", "chartstale",
-        "chartbar", "chartvix", "chartreadout", "chartnote", "chartlive",
+        "chartbar", "chartvix", "chartreadout", "chartnote", "chartlive", "chartnav",
     ):
         assert dom_id in sec, f"CODEX.md §4.1 漏列了 DOM id: {dom_id}"
 
@@ -693,3 +695,161 @@ def test_readout_line_wraps_instead_of_hiding_the_cash_value() -> None:
         assert not hide.search(body), (
             f"讀數列不得橫向捲動/裁切:藏起來的正好是現金 % —— {sel} {{{body}}}"
         )
+
+
+# ==========================================================================
+# 2026-12-20 圖表重設計:漸層色帶、刻度過渡、底部總覽軸
+# ==========================================================================
+
+def test_weekly_mode_shows_the_navigator(ok_run: dict) -> None:
+    """有週線資料時底部總覽軸要出現(月頻退回時收起來由上面的退回測試釘住)。"""
+    assert ok_run["chart"]["chartnavHidden"] is False
+
+
+def test_scale_transition_lands_exactly_on_the_target_scale(interactions_run: dict) -> None:
+    """線性↔對數的插值過渡(可控時鐘驅動):中途真的有中間態、中間的曲線位置介於兩種刻度之間,
+    跑完正好等於直接切過去的位置,且不留殘值。兩個方向都要成立。"""
+    inter = interactions_run["interactions"]
+    a = inter["afterAnimLog"]
+    assert a["midMix"] is not None and 0 < a["midMix"] < 1, f"過渡中沒有中間態:{a}"
+    assert a["mixAfter"] is None, f"過渡結束後混合比例沒有歸位:{a}"
+    lin, log = inter["afterLinear"]["spLineLinearYs"], inter["afterAll"]["spLineLogYs"]
+    assert len(a["ys"]) == 5 and a["ys"] == log, f"過渡結束的位置與直接切對數不同:{a['ys']} vs {log}"
+    for y, y0, y1 in zip(a["midYs"], lin, log):
+        assert min(y0, y1) - 1e-9 <= y <= max(y0, y1) + 1e-9, f"中間態的曲線不在兩種刻度之間:{a['midYs']}"
+    assert a["midYs"] != lin and a["midYs"] != log, "中間態的曲線與某一端相同 —— 沒有插值"
+    back = inter["afterAnimBack"]
+    assert back["midMix"] is not None and 0 < back["midMix"] < 1, f"對數→線性沒有中間態:{back}"
+    assert back["mixAfter"] is None and back["ys"] == lin, f"對數→線性沒有正好落在線性刻度:{back}"
+
+
+def test_reduced_motion_switches_scale_without_animating(interactions_run: dict) -> None:
+    """偏好減少動態 → 時鐘不動也立刻落到目標刻度(有插值的話會停在中間某個數值)。"""
+    inter = interactions_run["interactions"]
+    assert inter["reducedMixAfterFlush"] is None, f"減少動態時仍在插值:{inter['reducedMixAfterFlush']}"
+    assert inter["afterReducedLinearYs"] == inter["afterLinear"]["spLineLinearYs"]
+
+
+def test_navigator_pans_jumps_and_keeps_the_rest_in_sync(interactions_run: dict) -> None:
+    """總覽軸拖中間 = 平移(位移量對得上拖的距離、長度不變);點視窗外 = 放開時才跳、視窗中心對準點擊處;
+    兩者都要清掉區間鈕選中狀態、把十字線夾回可視區,而且不寫 #chartlive(拖曳不洗屏)。"""
+    inter = interactions_run["interactions"]
+    b, p = inter["navBefore"], inter["navAfterPan"]
+    shift = p["start"] - b["start"]
+    assert abs(shift - p["expectedShift"]) < 1e-6, f"平移量不對:{shift} vs {p['expectedShift']}"
+    assert abs((p["end"] - p["start"]) - (b["end"] - b["start"])) < 1e-6, "平移不該改變區間長度"
+    assert p["range"] is None and "true" not in p["pressed"], f"拖過之後區間鈕仍顯示選中:{p}"
+    assert p["hoverInView"], "十字線沒有夾回可視區"
+    d, j = inter["navAfterJumpDown"], inter["navAfterJump"]
+    assert d["range"] == "8y", f"按下(還沒放開)就跳了 —— 上下捲頁會誤觸:{d}"
+    assert abs(j["center"] - j["expectedCenter"]) < 1e-6, f"跳轉後視窗中心沒對準點擊處:{j}"
+    assert abs(j["span"] - j["spanBefore"]) < 1e-6, f"跳轉改變了區間長度:{j}"
+    assert j["range"] is None and "true" not in j["pressed"] and j["hoverInView"], f"跳轉後狀態沒同步:{j}"
+    assert inter["liveAfterNav"] == inter["liveBeforeNav"], "總覽軸操作不該寫入 aria-live"
+
+
+def test_navigator_does_not_jump_when_the_browser_takes_over_for_scrolling(interactions_run: dict) -> None:
+    """手指按在視窗外準備上下捲頁,瀏覽器接管後送 pointercancel:視窗不准跳、區間鈕不准被清。"""
+    c = interactions_run["interactions"]["navAfterCancel"]
+    assert c["after"] == c["before"] and c["range"] == "8y", f"被接管的觸控仍然跳了:{c}"
+
+
+def test_navigator_handles_resize_one_side_only(interactions_run: dict) -> None:
+    """拖右把手只動終點、拖左把手只動起點,位移量對得上拖的距離。"""
+    inter = interactions_run["interactions"]
+    r, l = inter["navRightHandle"], inter["navLeftHandle"]
+    assert abs(r["after"]["start"] - r["before"]["start"]) < 1e-9, f"拖右把手動到了起點:{r}"
+    assert abs((r["after"]["end"] - r["before"]["end"]) - r["expected"]) < 1e-6, f"右把手位移不對:{r}"
+    assert abs(l["after"]["end"] - l["before"]["end"]) < 1e-9, f"拖左把手動到了終點:{l}"
+    assert abs((l["after"]["start"] - l["before"]["start"]) - l["expected"]) < 1e-6, f"左把手位移不對:{l}"
+
+
+def test_narrow_navigator_window_only_pans(interactions_run: dict) -> None:
+    """視窗窄到把手熱區重疊時,按在把手位置拖也只能平移(長度不變),不會被某一側把手搶走。"""
+    n = interactions_run["interactions"]["navNarrow"]
+    assert abs(n["span"] - 12) < 1e-9 and n["moved"] > 0, f"窄視窗沒有平移或被改了長度:{n}"
+
+
+def test_page_keys_and_shift_arrows_are_the_keyboard_equivalent(interactions_run: dict) -> None:
+    """鍵盤對等:PageDown/PageUp 正好平移半頁且長度不變;已在邊界時不動、也不清區間鈕;
+    Shift+方向鍵十字線一次 52 週。"""
+    inter = interactions_run["interactions"]
+    k = inter["navKeyboard"]
+    span = k["before"]["end"] - k["before"]["start"]
+    assert abs((k["afterDown"]["start"] - k["before"]["start"]) - span / 2) < 1e-6, f"PageDown 不是半頁:{k}"
+    assert abs((k["afterDown"]["end"] - k["afterDown"]["start"]) - span) < 1e-6, "PageDown 改變了區間長度"
+    assert abs(k["afterUp"]["start"] - k["before"]["start"]) < 1e-6, f"PageUp 沒有平移回去:{k}"
+    assert k["atEdge"]["range"] == "8y" and "true" in k["atEdge"]["pressed"], f"在邊界按 PageDown 清掉了區間鈕:{k}"
+    sk = inter["shiftKeys"]
+    assert sk["left"] == sk["idx0"] - 52 and sk["right"] == sk["idx0"], f"Shift+方向鍵不是 52 週:{sk}"
+
+
+def test_navigator_draws_without_nan_and_only_uses_cash_colours(ok_run: dict) -> None:
+    """總覽軸自己的畫布:沒有 NaN、有畫出縮影,實色塊只會是月現金水位的 riskColor 頂帶。"""
+    ch = ok_run["chart"]
+    assert not ch["navHasNaN"], "總覽軸繪圖產生了 NaN"
+    assert ch["navStrokeCount"] > 0, "總覽軸沒有畫出縮影"
+    assert ch["navFillsAreCashStrips"], f"總覽軸的實色塊不是 cash>0 月份的 riskColor:{ch['navFillColors']}"
+
+
+def test_new_canvas_colours_are_tied_to_root_tokens(html: str) -> None:
+    """重設計新增的畫布色票也要跟 :root 對帳,總覽軸繪圖函式同樣不准硬編 hex。"""
+    m_obj = re.search(r"const WEEKLY_COLORS\s*=\s*\{([^}]+)\}", html, re.S)
+    colors = dict(re.findall(r'(\w+)\s*:\s*"([^"]+)"', m_obj.group(1)))
+
+    def rgb(tok: str) -> str:
+        m = re.search(re.escape(tok) + r"\s*:\s*#([0-9a-fA-F]{6})", html)
+        assert m, tok
+        hx = m.group(1)
+        return f"{int(hx[0:2], 16)},{int(hx[2:4], 16)},{int(hx[4:6], 16)}"
+
+    m_s2 = re.search(r"--surf2\s*:\s*(#[0-9a-fA-F]{6})", html)
+    assert colors.get("tagBg", "").upper() == m_s2.group(1).upper(), "tagBg 要等於 --surf2"
+    for key, tok in (("tagLine", "--teal"), ("navFrame", "--teal"), ("navLine", "--muted"), ("navDim", "--ink")):
+        assert colors.get(key, "").startswith(f"rgba({rgb(tok)},"), f"WEEKLY_COLORS.{key}={colors.get(key)!r} 未對齊 {tok}"
+    m_nav = re.search(r"function drawWeeklyNav\(\)\{(.*?)\n\}", html, re.S)
+    assert m_nav, "找不到 drawWeeklyNav()"
+    assert not re.findall(r"#[0-9a-fA-F]{3,6}", m_nav.group(1)), "drawWeeklyNav() 有硬編 hex 色碼"
+
+
+def test_navigator_hides_when_weekly_mode_falls_back_midway(interactions_run: dict) -> None:
+    """先在週線模式(總覽軸顯示中)再退回月圖 → 總覽軸必須收起來,不留一條空白帶。"""
+    f = interactions_run["interactions"]["afterFallback"]
+    assert f["navShownBefore"], f"前提不成立:退回前總覽軸沒有顯示:{f}"
+    assert f["navHidden"] is True and f["barOn"] is False, f"退回月圖後總覽軸或控制列還在:{f}"
+
+
+def test_fallback_mid_transition_leaves_no_half_scale_behind(interactions_run: dict) -> None:
+    """刻度過渡跑到一半時退回月圖、資料回來重新進週線:圖必須落在按鈕宣稱的刻度上,
+    不准停在既非線性也非對數的混合曲線。
+
+    取消過渡寫在三處(退回月圖、重新進週線、換區間),任一處都足以讓這條綠 ——
+    單獨拿掉一處不會紅是刻意的冗餘;`實測`(2026-12-20)三處一起拿掉才紅,證明這條守衛承重。"""
+    r = interactions_run["interactions"]["afterReinit"]
+    assert r["mixBeforeFallback"] is not None and 0 < r["mixBeforeFallback"] < 1, f"前提不成立:退回時不在過渡中:{r}"
+    assert r["mixAfter"] is None, f"重新進週線後殘留混合比例:{r}"
+
+
+def test_navigator_ignores_a_second_finger(interactions_run: dict) -> None:
+    """第一指拖曳中,第二指(非主要、不同 pointerId)按下與移動都不准插手;第一指的平移照算。"""
+    m = interactions_run["interactions"]["navMulti"]
+    assert m["afterSecond"] == m["before"], f"第二指搶走了拖曳:{m}"
+    assert abs((m["after"]["start"] - m["before"]["start"]) - m["expected"]) < 1e-6, f"第一指平移量不對:{m}"
+
+
+def test_navigator_does_not_treat_a_diagonal_scroll_as_a_drag(interactions_run: dict) -> None:
+    """拇指上下捲頁常帶弧度:橫向已過門檻但縱向更大(dx 14、dy 30)→ 不准平移;
+    觸控的小幅橫向抖動(7px,未過 10px 觸控門檻)→ 也不准平移。"""
+    inter = interactions_run["interactions"]
+    d = inter["navDiagonal"]
+    assert d["after"] == d["before"] and d["range"] == "8y", f"斜向捲頁被當成橫拖:{d}"
+    j = inter["navJitter"]
+    assert j["after"] == j["before"] and j["range"] == "8y", f"觸控小幅抖動被當成拖曳:{j}"
+
+
+def test_mouse_drag_on_navigator_does_not_select_text(html: str, interactions_run: dict) -> None:
+    """滑鼠按下要擋預設(不選取文字),觸控不擋(留給上下捲頁);CSS 同時關掉選取。"""
+    d = interactions_run["interactions"]["navDefaults"]
+    assert d["mousePrevented"] is True and d["touchPrevented"] is False, d
+    rule = re.search(r"#chartnav\{([^}]*)\}", html)
+    assert rule and "user-select:none" in rule.group(1), "#chartnav 沒有 user-select:none"

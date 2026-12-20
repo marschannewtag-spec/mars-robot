@@ -305,10 +305,20 @@ function createRecorder() {
     moveTo(x, y) { check(x, y); curPath.push([x, y]); },
     lineTo(x, y) { check(x, y); curPath.push([x, y]); },
     arc(x, y, r, s, e) { check(x, y, r, s, e); },
+    arcTo(x1, y1, x2, y2, r) { check(x1, y1, x2, y2, r); },
+    closePath() {},
+    measureText(t) { return { width: String(t).length * 6.6 }; },
+    // 漸層:記下色標,讓「色帶顏色來自月現金水位」可以對準頂端色標檢查,而不是對準一個 [object] 字串
+    createLinearGradient(x0, y0, x1, y1) {
+      check(x0, y0, x1, y1);
+      const g = { y0, y1, stops: [], addColorStop(o, c) { g.stops.push({ o, c: String(c) }); }, toString() { return "gradient(" + g.stops.map((s) => s.c).join("|") + ")"; } };
+      return g;
+    },
     setLineDash(arr) { dash = Array.isArray(arr) ? arr.slice() : []; },
     fillRect(x, y, w, h) {
       check(x, y, w, h);
-      log.fillRects.push({ x, y, w, h, fillStyle: String(ctx.fillStyle) });
+      const fs = ctx.fillStyle;
+      log.fillRects.push({ x, y, w, h, fillStyle: String(fs), stops: fs && fs.stops ? fs.stops.slice() : null, gy0: fs && fs.stops ? fs.y0 : null, gy1: fs && fs.stops ? fs.y1 : null });
     },
     stroke() {
       log.strokes.push({
@@ -328,6 +338,8 @@ function createRecorder() {
 }
 
 const rec = createRecorder();
+// 底部總覽軸 #chartnav 用的另一份 recorder(主圖之外的畫布)
+const otherRec = createRecorder();
 
 const dom = new JSDOM(readFileSync(htmlPath, "utf8"), {
   runScripts: "dangerously",
@@ -344,8 +356,10 @@ const dom = new JSDOM(readFileSync(htmlPath, "utf8"), {
       configurable: true,
     });
     const origGetCtx = window.HTMLCanvasElement.prototype.getContext;
+    // 主圖 #chart 用受檢的 recorder;其他畫布(底部總覽軸 #chartnav)給一份獨立的,
+    // 免得它的 clearRect 把主圖的繪圖紀錄清掉、它的填色混進色帶檢查
     window.HTMLCanvasElement.prototype.getContext = function (type) {
-      if (type === "2d") return rec.ctx;
+      if (type === "2d") return this.id === "chart" ? rec.ctx : otherRec.ctx;
       return origGetCtx ? origGetCtx.call(this, type) : null;
     };
     Object.defineProperty(window.HTMLCanvasElement.prototype, "clientWidth", {
@@ -353,7 +367,7 @@ const dom = new JSDOM(readFileSync(htmlPath, "utf8"), {
       configurable: true,
     });
     Object.defineProperty(window.HTMLCanvasElement.prototype, "clientHeight", {
-      get() { return 340; },
+      get() { return this.id === "chartnav" ? 44 : 340; },
       configurable: true,
     });
     window.HTMLCanvasElement.prototype.getBoundingClientRect = function () {
@@ -425,6 +439,7 @@ function chartSnapshot() {
     chartstaleText: text("chartstale"),
     chartbarOn: el("chartbar").classList.contains("on"),
     chartreadoutOn: el("chartreadout").classList.contains("on"),
+    chartnavHidden: el("chartnav") ? el("chartnav").hidden : null,
     chartreadoutText: text("chartreadout"),
     chartnoteText: text("chartnote"),
     canvasRole: cv.getAttribute("role"),
@@ -451,6 +466,11 @@ function chartSnapshot() {
     fillRectColors: [...new Set(rec.log.fillRects.map((r) => r.fillStyle))],
     fillRectCount: rec.log.fillRects.length,
     strokeCount: rec.log.strokes.length,
+    navHasNaN: otherRec.log.hasNaN,
+    navStrokeCount: otherRec.log.strokes.length,
+    navFillColors: [...new Set(otherRec.log.fillRects.map((r) => r.fillStyle))],
+    navFillsAreCashStrips: st.data ? otherRec.log.fillRects.length > 0 && otherRec.log.fillRects.every((r) =>
+      Object.values(st.data.mMap).some((m) => m.cash > 0 && w.riskColor(m.cash) === r.fillStyle)) : null,
   };
 }
 
@@ -494,6 +514,48 @@ if (scenario === "interactions") {
     spLineLinearYs: rec.log.strokes.find((s) => s.strokeStyle === "#FFFFFF")?.points.slice(0, 5).map((p) => p[1]) || [],
   };
 
+  // 線性→對數過渡:用可控時鐘(performance.now)驅動,不賭牆鐘 25ms 與 220ms 的競速。
+  // 有 matchMedia 且沒要求減少動態時要經過中間態,跑完必須正好落在對數刻度上;反向亦同。
+  // rAF 也改成手動佇列:時鐘不動時不會用 setTimeout(0) 一直空轉重畫,每推一次時鐘只跑一幀
+  const origMM = w.matchMedia;
+  let fakeT = 1000;
+  const origPerfNow = w.performance.now;
+  const origRaf = w.requestAnimationFrame;
+  let rafQ = [];
+  w.requestAnimationFrame = (cb) => { rafQ.push(cb); return rafQ.length; };
+  const frame = async () => { const q = rafQ; rafQ = []; q.forEach((cb) => cb(fakeT)); await flush(); };
+  Object.defineProperty(w.performance, "now", { value: () => fakeT, configurable: true, writable: true });
+  const spYs = () => rec.log.strokes.find((s) => s.strokeStyle === "#FFFFFF")?.points.slice(0, 5).map((p) => p[1]) || [];
+  w.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {} });
+  btnScale("log").click();
+  await frame();                 // 第一幀:k=0
+  fakeT += 110;  await frame();  // 過一半
+  const midMix = st.scaleMix;
+  const midYs = spYs();
+  fakeT += 300;  await frame();  // 跑完
+  const afterAnimLog = {
+    mixAfter: st.scaleMix === undefined ? null : st.scaleMix,
+    midMix: typeof midMix === "number" ? midMix : null,
+    midYs,
+    ys: spYs(),
+  };
+  btnScale("linear").click();
+  await frame(); fakeT += 110; await frame();
+  const backMid = st.scaleMix;
+  fakeT += 300; await frame();
+  const afterAnimBack = { midMix: typeof backMid === "number" ? backMid : null, mixAfter: st.scaleMix === undefined ? null : st.scaleMix, ys: spYs() };
+  // 偏好減少動態:時鐘不動也要立刻落到目標刻度(有插值的話會停在 mix=from 的數值上)
+  btnScale("log").click(); await frame(); fakeT += 400; await frame();   // 先回到對數
+  w.matchMedia = (q) => ({ matches: /reduce/.test(q), addListener() {}, removeListener() {} });
+  btnScale("linear").click();
+  await frame(); await frame();
+  const reducedMixAfterFlush = st.scaleMix === undefined ? null : st.scaleMix;
+  const afterReducedLinearYs = spYs();
+  w.matchMedia = origMM;
+  rafQ = [];
+  w.requestAnimationFrame = origRaf;
+  Object.defineProperty(w.performance, "now", { value: origPerfNow, configurable: true, writable: true });
+
   // 挑 3 個關鍵日期(2008-10 金融海嘯、2020-03 疫情、最後一週),比對十字線讀數與色帶顏色
   const pickTargets = [
     rows.findIndex((r) => r[0].startsWith("2008-10")),
@@ -532,8 +594,29 @@ if (scenario === "interactions") {
   const validBandColors = new Set(
     Object.values(mMap).map((m) => w.weeklyBandColor(m.cash)).filter(Boolean)
   );
-  const drawnBands = [...new Set(rec.log.fillRects.map((r) => r.fillStyle))];
-  const allBandsValid = drawnBands.length > 0 && drawnBands.every((c) => validBandColors.has(c));
+  // 色帶 = 漸層主體(頂端色標 = weeklyBandColor(cash),底端同色更淡)+ 頂部實色帶(riskColor(cash))。
+  // 主圖上的 fillRect 只准是這兩種,否則就是有不是來自月現金水位的顏色畫上去了。
+  const validStripColors = new Set(
+    Object.values(mMap).filter((m) => m.cash > 0).map((m) => w.riskColor(m.cash))
+  );
+  const rgbOf = (c) => (c.match(/^rgba?\((\d+,\d+,\d+)/) || [])[1];
+  const alphaOf = (c) => Number((c.match(/,([\d.]+)\)$/) || [])[1]);
+  const bodyRects = rec.log.fillRects.filter((r) => r.stops);
+  const stripRects = rec.log.fillRects.filter((r) => !r.stops);
+  const drawnBands = [...new Set(bodyRects.map((r) => r.stops[0].c))];
+  const drawnStrips = [...new Set(stripRects.map((r) => r.fillStyle))];
+  // 主體:兩個色標、頂端是合法 weeklyBandColor、底端同色且更淡但不是 0、漸層由上往下
+  const bodiesValid = bodyRects.length > 0 && bodyRects.every((r) =>
+    r.stops.length === 2 && r.stops[0].o === 0 && r.stops[1].o === 1
+    && validBandColors.has(r.stops[0].c)
+    && rgbOf(r.stops[1].c) === rgbOf(r.stops[0].c)
+    && alphaOf(r.stops[1].c) < alphaOf(r.stops[0].c) && alphaOf(r.stops[1].c) > 0
+    && r.gy0 < r.gy1);
+  // 頂帶:每一段主體正上方都有一條同 x、同寬、同色系的實色帶,而且只有它們
+  const stripsValid = stripRects.length === bodyRects.length && stripRects.every((sr) =>
+    validStripColors.has(sr.fillStyle) && sr.h > 0 && sr.h <= 4
+    && bodyRects.some((br) => br.x === sr.x && br.w === sr.w && br.y === sr.y && rgbOf(br.stops[0].c) === rgbOf(sr.fillStyle)));
+  const allBandsValid = bodiesValid && stripsValid;
   const riskColorOverflowMatchesFull = w.riskColor(1.2) === w.riskColor(1.0);
 
   // 區間切換: 3y / 8y / 15y
@@ -582,6 +665,130 @@ if (scenario === "interactions") {
   await flush();
   const afterMaxZoomOut = { start: st.start, end: st.end, span: st.end - st.start, maxIdx: rows.length - 1 };
 
+  // 底部總覽軸:拖中間 = 平移、拖兩側 = 改區間、點視窗外 = 放開時跳過去;
+  // 都要清掉區間鈕狀態、夾回十字線、且不寫 #chartlive
+  const nv = el("chartnav");
+  // jsdom 沒有 PointerEvent:用 MouseEvent 再補上 pointerId / isPrimary / pointerType,多指隔離才量得到
+  const pe = (type, x, extra = {}) => {
+    const ev = new w.MouseEvent(type, { clientX: x, clientY: extra.clientY ?? 20, bubbles: true, cancelable: true, button: 0 });
+    for (const [k, v] of Object.entries({ pointerId: 1, isPrimary: true, pointerType: "mouse", ...extra })) {
+      if (k !== "clientY") Object.defineProperty(ev, k, { value: v });
+    }
+    nv.dispatchEvent(ev);
+    return ev;
+  };
+  const pressedNow = () => [...bar.querySelectorAll("[data-range]")].map((b) => b.getAttribute("aria-pressed"));
+  const hoverInView = () => st.hoverIdx >= Math.floor(st.start) && st.hoverIdx <= Math.ceil(st.end);
+  btnRange("8y").click();
+  await flush();
+  let g = w.weeklyNavGeom(nv);
+  const liveBeforeNav = el("chartlive").textContent;
+  const navBefore = { start: st.start, end: st.end };
+  const midX = (g.xOf(st.start) + g.xOf(st.end)) / 2;
+  pe("pointerdown", midX); pe("pointermove", midX - 100); pe("pointerup", midX - 100);
+  await flush();
+  const navAfterPan = {
+    start: st.start, end: st.end, range: st.range, pressed: pressedNow(), hoverInView: hoverInView(),
+    expectedShift: -100 / g.iw * (rows.length - 1),
+  };
+  // 跳轉:先重選 8 年,點在視窗外的中段;按下時不能動,放開才跳,且視窗中心對準點擊處
+  btnRange("8y").click();
+  await flush();
+  g = w.weeklyNavGeom(nv);
+  const jumpX = g.xOf(Math.round(rows.length * 0.35));
+  const spanJ = st.end - st.start;
+  pe("pointerdown", jumpX);
+  const navAfterJumpDown = { start: st.start, end: st.end, range: st.range };
+  pe("pointerup", jumpX);
+  await flush();
+  const navAfterJump = { start: st.start, end: st.end, center: (st.start + st.end) / 2, expectedCenter: g.idxOf(jumpX), span: st.end - st.start, spanBefore: spanJ, range: st.range, pressed: pressedNow(), hoverInView: hoverInView() };
+  // 按在視窗外但被瀏覽器接管成上下捲頁(pointercancel):不准跳
+  btnRange("8y").click();
+  await flush();
+  const beforeCancel = { start: st.start, end: st.end };
+  pe("pointerdown", jumpX); pe("pointercancel", jumpX);
+  pe("pointerup", jumpX);
+  await flush();
+  const navAfterCancel = { before: beforeCancel, after: { start: st.start, end: st.end }, range: st.range };
+  // 右把手往左拖 50px:終點變小、起點不動
+  g = w.weeklyNavGeom(nv);
+  const rH0 = { start: st.start, end: st.end };
+  pe("pointerdown", g.xOf(st.end)); pe("pointermove", g.xOf(rH0.end) - 50); pe("pointerup", g.xOf(rH0.end) - 50);
+  await flush();
+  const navRightHandle = { before: rH0, after: { start: st.start, end: st.end }, expected: -50 / g.iw * (rows.length - 1) };
+  // 左把手往右拖 40px:起點變大、終點不動
+  const lH0 = { start: st.start, end: st.end };
+  pe("pointerdown", g.xOf(st.start)); pe("pointermove", g.xOf(lH0.start) + 40); pe("pointerup", g.xOf(lH0.start) + 40);
+  await flush();
+  const navLeftHandle = { before: lH0, after: { start: st.start, end: st.end }, expected: 40 / g.iw * (rows.length - 1) };
+  // 窄視窗:12 週在 720px 寬的軸上不到 5px,按在右把手位置往右拖 → 只能是平移(區間長度不變)
+  st.start = 500; st.end = 512; st.range = null;
+  const narrowX = g.xOf(512);
+  pe("pointerdown", narrowX); pe("pointermove", narrowX + 30); pe("pointerup", narrowX + 30);
+  await flush();
+  const navNarrow = { span: st.end - st.start, moved: st.start - 500 };
+  // 多指:第一指拖曳中,第二指(非主要、不同 id)的按下與移動都不准插手
+  btnRange("8y").click();
+  await flush();
+  g = w.weeklyNavGeom(nv);
+  const mpBefore = { start: st.start, end: st.end };
+  const mx = (g.xOf(st.start) + g.xOf(st.end)) / 2;
+  pe("pointerdown", mx, { pointerId: 1, pointerType: "touch" });
+  pe("pointerdown", g.xOf(10), { pointerId: 2, isPrimary: false, pointerType: "touch" });
+  // 往左移(8 年視窗貼著右緣,往右移會被夾住而看不出有沒有被搶)
+  pe("pointermove", mx - 300, { pointerId: 2, pointerType: "touch" });
+  const mpAfterSecond = { start: st.start, end: st.end };
+  pe("pointermove", mx - 60, { pointerId: 1, pointerType: "touch" });
+  pe("pointerup", mx - 60, { pointerId: 1, pointerType: "touch" });
+  await flush();
+  const navMulti = { before: mpBefore, afterSecond: mpAfterSecond, after: { start: st.start, end: st.end }, expected: -60 / g.iw * (rows.length - 1) };
+  // 觸控斜向上下捲頁(dx 14 已過門檻、但 dy 30 更大):方向判定必須擋下來
+  btnRange("8y").click();
+  await flush();
+  const diagBefore = { start: st.start, end: st.end };
+  const dx0 = (g.xOf(st.start) + g.xOf(st.end)) / 2;
+  pe("pointerdown", dx0, { pointerType: "touch", clientY: 20 });
+  pe("pointermove", dx0 - 14, { pointerType: "touch", clientY: 50 });
+  pe("pointercancel", dx0 - 14, { pointerType: "touch", clientY: 50 });
+  await flush();
+  const navDiagonal = { before: diagBefore, after: { start: st.start, end: st.end }, range: st.range };
+  // 觸控的小幅橫向抖動(dx 7、dy 1,未過 10px 觸控門檻):不准平移
+  pe("pointerdown", dx0, { pointerType: "touch", clientY: 20 });
+  pe("pointermove", dx0 - 7, { pointerType: "touch", clientY: 21 });
+  pe("pointerup", dx0 - 7, { pointerType: "touch", clientY: 21 });
+  await flush();
+  const navJitter = { before: diagBefore, after: { start: st.start, end: st.end }, range: st.range };
+  // 滑鼠拖曳的 pointerdown 要擋掉預設行為(不選取文字);觸控不擋(留給捲頁)
+  const mouseDown = pe("pointerdown", dx0, { pointerType: "mouse" }); pe("pointerup", dx0, { pointerType: "mouse" });
+  const touchDown = pe("pointerdown", dx0, { pointerType: "touch" }); pe("pointerup", dx0, { pointerType: "touch" });
+  const navDefaults = { mousePrevented: mouseDown.defaultPrevented, touchPrevented: touchDown.defaultPrevented };
+  const liveAfterNav = el("chartlive").textContent;
+  // 鍵盤對等:PageDown/PageUp 平移半頁、區間長度不變;Shift+方向鍵十字線跳 52 週
+  btnRange("15y").click();
+  await flush();
+  st.start = 300; st.end = 700; st.range = null;
+  const pgBefore = { start: st.start, end: st.end };
+  cv.dispatchEvent(new w.KeyboardEvent("keydown", { key: "PageDown", bubbles: true, cancelable: true }));
+  await flush();
+  const pgAfterDown = { start: st.start, end: st.end };
+  cv.dispatchEvent(new w.KeyboardEvent("keydown", { key: "PageUp", bubbles: true, cancelable: true }));
+  await flush();
+  const pgAfterUp = { start: st.start, end: st.end };
+  // 已在最右緣按 PageDown:視窗沒動,區間鈕的選中狀態也不准被清掉
+  btnRange("8y").click();
+  await flush();
+  cv.dispatchEvent(new w.KeyboardEvent("keydown", { key: "PageDown", bubbles: true, cancelable: true }));
+  await flush();
+  const pgAtEdge = { range: st.range, pressed: pressedNow() };
+  const navKeyboard = { before: pgBefore, afterDown: pgAfterDown, afterUp: pgAfterUp, atEdge: pgAtEdge };
+  const shiftIdx0 = st.hoverIdx >= 0 ? st.hoverIdx : Math.round(st.end);
+  cv.dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowLeft", shiftKey: true, bubbles: true, cancelable: true }));
+  await flush();
+  const shiftLeftIdx = st.hoverIdx;
+  cv.dispatchEvent(new w.KeyboardEvent("keydown", { key: "ArrowRight", shiftKey: true, bubbles: true, cancelable: true }));
+  await flush();
+  const shiftKeys = { idx0: shiftIdx0, left: shiftLeftIdx, right: st.hoverIdx };
+
   // 切換 VIX 副軸
   el("chartvix").click();
   await flush();
@@ -598,6 +805,7 @@ if (scenario === "interactions") {
     probes,
     bandByCash,
     drawnBands,
+    drawnStrips,
     allBandsValid,
     riskColorOverflowMatchesFull,
     after3y,
@@ -613,8 +821,53 @@ if (scenario === "interactions") {
     afterMaxZoomIn,
     afterMaxZoomOut,
     afterVixOn,
+    afterAnimLog,
+    afterAnimBack,
+    reducedMixAfterFlush,
+    afterReducedLinearYs,
+    navBefore,
+    navAfterPan,
+    navAfterJumpDown,
+    navAfterJump,
+    navAfterCancel,
+    navRightHandle,
+    navLeftHandle,
+    navNarrow,
+    navMulti,
+    navDiagonal,
+    navJitter,
+    navDefaults,
+    navKeyboard,
+    shiftKeys,
+    liveBeforeNav,
+    liveAfterNav,
     coreAfterAllInteractions: coreSnapshot(),
   };
+  // 週線模式中途退回月圖(例:刷新時週線檔壞掉):總覽軸要跟著收起來。
+  // 初始 HTML 本來就是 hidden,只測「一開始就失敗」的情境量不到這條 —— 必須先進週線再退回。
+  // 刻度過渡進行到一半時退回月圖、之後資料又回來:不准殘留「半線性半對數」的混合比例
+  const savedData = st.data;
+  let fakeT2 = 5000;
+  const origPerfNow2 = w.performance.now, origRaf2 = w.requestAnimationFrame;
+  let rafQ2 = [];
+  w.requestAnimationFrame = (cb) => { rafQ2.push(cb); return rafQ2.length; };
+  const frame2 = async () => { const q = rafQ2; rafQ2 = []; q.forEach((cb) => cb(fakeT2)); await flush(); };
+  Object.defineProperty(w.performance, "now", { value: () => fakeT2, configurable: true, writable: true });
+  w.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {} });
+  bar.querySelector('[data-scale="log"]').click();
+  await frame2(); fakeT2 += 110; await frame2();
+  const mixBeforeFallback = st.scaleMix;
+  const navShownBeforeFallback = el("chartnav").hidden === false;
+  w.fallbackMonthlyChart();
+  await flush();
+  out.interactions.afterFallback = { navShownBefore: navShownBeforeFallback, navHidden: el("chartnav").hidden, barOn: el("chartbar").classList.contains("on") };
+  w.initWeeklyChart(savedData);
+  fakeT2 += 1000; await frame2(); await frame2();
+  out.interactions.afterReinit = { mixBeforeFallback: typeof mixBeforeFallback === "number" ? mixBeforeFallback : null, mixAfter: st.scaleMix === undefined ? null : st.scaleMix, scale: st.scale };
+  w.matchMedia = origMM;
+  rafQ2 = [];
+  w.requestAnimationFrame = origRaf2;
+  Object.defineProperty(w.performance, "now", { value: origPerfNow2, configurable: true, writable: true });
 }
 
 if (scenario === "visibility_refresh") {

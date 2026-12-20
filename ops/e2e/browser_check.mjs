@@ -142,7 +142,9 @@ async function checkWidth(browser, base, width, height, breakage = null) {
       m.appendChild(p); m.appendChild(w);
       const ro = document.getElementById("chartreadout");
       const s = document.createElement("span");
-      s.style.cssText = "display:inline-block;white-space:nowrap;width:2000px";
+      // 讀數列 2026-12-20 起是 flex 容器:預設 flex-shrink:1 的子元素會被壓到塞得下,
+      // 那就造不出溢出。flex:none 模擬「一片不肯縮的膠片」—— 真實會溢出的就是這種。
+      s.style.cssText = "display:inline-block;white-space:nowrap;width:2000px;flex:none";
       s.textContent = "self-test 讀數溢出";
       ro.appendChild(s);
       console.error("self-test console.error");

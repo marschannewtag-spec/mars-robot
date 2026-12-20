@@ -133,7 +133,7 @@ bigpct verdict asof allin momcash vixcash momdesc vixdesc defnote lagnote
 mainstate svix svixd sma smad sfresh sfreshd tfill tmark tval tempstate
 ddbig ddverdict oddrows domscores flaglist regimeage warncount regimepanel opsnote
 srcnote chart chartpanel chartmode chartlg chartasof chartstale chartbar chartvix
-chartreadout chartnote chartlive
+chartreadout chartnote chartlive chartnav
 ```
 
 ### 4.2 顏色是資料,不是裝飾
