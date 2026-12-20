@@ -280,6 +280,21 @@ def test_canvas_heights_and_the_js_fallback_are_one_set_of_numbers(css: str) -> 
     assert "w>=1100" in body and "w<=560" in body
 
 
+def _duo_html(html: str) -> str:
+    """`.duo` 的原始 HTML,到**它自己的** `</div>` 為止(數巢狀,含標籤本身)。
+
+    切到 `</main>` 的話,把收合區搬出 `.duo` 這個突變抓不到 —— 範圍仍涵蓋它們。
+    `_element_text` 不能用:它丟掉同名標籤本身,`id="regimepanel"` 會跟著消失。
+    """
+    a = html.index('<div class="duo">')
+    depth, i = 0, a
+    for m in re.finditer(r"<(/?)div[\s>]", html[a:]):
+        depth += -1 if m.group(1) else 1
+        if depth == 0:
+            return html[a:a + m.end()]
+    raise AssertionError(".duo 沒有閉合")
+
+
 def test_the_wide_layout_falls_back_to_one_column_without_the_regime_panel() -> None:
     """≥1100 時回撤與體制並排;體制抓不到(沒有 `.on`)時回撤要佔滿整列。
 
@@ -292,10 +307,37 @@ def test_the_wide_layout_falls_back_to_one_column_without_the_regime_panel() -> 
         "`.duo` 的預設必須是單欄"
     assert re.search(r"\.duo:has\(#regimepanel\.on\)\{grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\)\}", wide), \
         "只有體制面板顯示時才兩欄"
-    a = html.index('<div class="duo">')
-    b = html.index('<details class="block">', a)
-    inside = html[a:b]
+    inside = _duo_html(html)
     assert 'id="regimepanel"' in inside and "回撤賠率脈絡" in inside, "回撤與體制都要在 .duo 裡"
+
+
+def test_the_two_folds_fill_the_left_column_only_when_the_regime_panel_shows() -> None:
+    """兩個收合區住在 `.duo` 裡、排在體制之後,≥1100 且體制顯示時回到左欄(2026-12-20)。
+
+    `實測`(改之前,1280):左欄回撤底端 1492、右欄體制底端 1800,左下空 308px。
+    三件事一起才成立:
+      1. HTML 順序 回撤 → 體制 → 兩個收合區 —— 手機單欄照這個順序讀,不得因為桌機補空白而改變
+      2. 跨列規則全部掛在 `.duo:has(#regimepanel.on)` 底下 —— 體制抓不到時不得留下跨列或多餘的列
+      3. 最後一列是 `1fr` 而且 `align-items:start` —— 體制多出來的高度吸進最後一列,
+         不是把回撤與收合區之間撐開,也不是把第二個收合區拉成一個空框
+    """
+    html = INDEX.read_text(encoding="utf-8")
+    duo = _duo_html(html)
+    i_dd, i_rg = duo.index("回撤賠率脈絡"), duo.index('id="regimepanel"')
+    folds = [m.start() for m in re.finditer(r'<details class="block">', duo)]
+    assert len(folds) == 2, f".duo 裡有 {len(folds)} 個收合區,預期 2"
+    assert i_dd < i_rg < folds[0] < folds[1], "順序必須是 回撤 → 體制 → 兩個收合區"
+
+    wide = re.search(r"@media\(min-width:1100px\)\{(.*?)\n  \}", html, re.S).group(1)
+    assert "align-items:start" in re.search(r"\.duo\{([^}]*)\}", wide).group(1)
+    on = r"\.duo:has\(#regimepanel\.on\)"
+    assert re.search(on + r"\{grid-template-rows:auto auto 1fr\}", wide), "最後一列必須是 1fr"
+    assert re.search(on + r">#regimepanel\{grid-column:2;grid-row:1/4\}", wide), "體制要跨右邊三列"
+    assert re.search(on + r">details\.block\{grid-column:1\}", wide), "收合區要回到左欄"
+    for rule in re.findall(r"([^{}]*)\{(?:[^}]*grid-row|[^}]*grid-template-rows)[^}]*\}", wide):
+        if not re.search(r"\.duo|#regimepanel|details\.block", rule):
+            continue  # hero 自己的三欄也用 grid-row,與 .duo 無關
+        assert "#regimepanel.on" in rule, f"跨列規則沒有掛在體制顯示的條件下:{rule.strip()}"
 
 
 # ==========================================================================

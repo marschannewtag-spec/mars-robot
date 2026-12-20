@@ -153,7 +153,7 @@ chartreadout chartnote chartlive chartnav
 
 ### 4.3 排版 token 只有這幾個,不要再長出新的
 
-`--wrap:760px`(≥1100px 時 1180px,電腦版三欄 hero 與回撤/體制並排) `--pad-x:18px` `--gap:12px` `--pad:16px`,圓角兩階 `--r` / `--r-sm`。
+`--wrap:760px`(≥1100px 時 1180px,電腦版三欄 hero 與回撤/體制並排,兩個收合區回到左欄;≥1600px 時 1440px) `--pad-x:18px` `--gap:12px` `--pad:16px`,圓角兩階 `--r` / `--r-sm`。
 這裡曾經有 **11 種圓角**,沒有一個是從另一個推出來的 —— 那不是風格,是累積。
 
 ### 4.4 誠實度的文案不准刪,也不准弱化
