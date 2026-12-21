@@ -209,7 +209,11 @@ def test_weekly_band_alpha_scales_monotonically_with_cash_and_skips_zero(
     """階段 5 週線背景色帶可分辨度:
       - cash=0 不畫(回傳 null,畫布無對應色帶)
       - 透明度隨 cash 單調不減,且高水位(100%)嚴格比小減碼(24%)更不透明,
-        落在約 0.12–0.30 範圍內,且確實畫在畫布上
+        落在約 0.05–0.16 範圍內,且確實畫在畫布上
+
+    2026-12-21 改版:範圍從 0.12–0.30 降到 0.05–0.16。走勢線是主角,背景只負責
+    「這段在避險」;讀水位改看繪圖區下方的水位軌(由 weekly_chart_bridge 的 stripsValid 釘住)。
+    上限 0.16 是這次改版要守的那件事 —— 回到 0.30 就是又跟走勢線搶視線。
     """
     inter = interactions_run["interactions"]
     entries = inter["bandByCash"]
@@ -225,8 +229,8 @@ def test_weekly_band_alpha_scales_monotonically_with_cash_and_skips_zero(
         m = rgba_re.fullmatch(e["color"] or "")
         assert m, f"cash={e['cash']} 的色帶格式不是 rgba(r,g,b,a):{e['color']!r}"
         alpha = float(m.group(1))
-        assert 0.12 <= alpha <= 0.30, (
-            f"cash={e['cash']} 的色帶 alpha={alpha} 超出 0.12–0.30 規格範圍"
+        assert 0.05 <= alpha <= 0.16, (
+            f"cash={e['cash']} 的色帶 alpha={alpha} 超出 0.05–0.16 規格範圍"
         )
         parsed.append((e["cash"], alpha, e["color"]))
 
@@ -239,7 +243,7 @@ def test_weekly_band_alpha_scales_monotonically_with_cash_and_skips_zero(
     # 嚴格拉開小減碼與全現金的差距(避免退回定值 0.18 仍靜靜通過)
     lo_cash, lo_alpha, lo_col = parsed[0]
     hi_cash, hi_alpha, hi_col = parsed[-1]
-    assert hi_alpha - lo_alpha >= 0.08, (
+    assert hi_alpha - lo_alpha >= 0.05, (
         f"全現金({hi_cash*100:.0f}%, alpha={hi_alpha})與小減碼({lo_cash*100:.0f}%, alpha={lo_alpha})"
         "透明度差距過小,在暗底上仍分不出來"
     )
@@ -853,3 +857,43 @@ def test_mouse_drag_on_navigator_does_not_select_text(html: str, interactions_ru
     assert d["mousePrevented"] is True and d["touchPrevented"] is False, d
     rule = re.search(r"#chartnav\{([^}]*)\}", html)
     assert rule and "user-select:none" in rule.group(1), "#chartnav 沒有 user-select:none"
+
+
+# ==========================================================================
+# 2026-12-21 視覺改版:對數刻度等距、圖例色條取自 riskColor()
+# ==========================================================================
+
+def test_log_scale_ticks_are_evenly_spaced_on_the_log_axis(interactions_run: dict) -> None:
+    """對數軸上「等距」= 相鄰刻度的比值相同。舊版 1-2-3-5 序列(300、500、1000、2000、3000…)
+    比值在 ×1.5 到 ×2 之間跳,畫出來間距忽大忽小(2026-12-21 使用者截圖指出)。
+
+    取四種範圍:全段(約 24 倍)、15 年(約 6 倍)、8 年(約 3 倍)、3 年(約 1.5 倍)。
+    中段的刻度取 2 位有效數字,捨入讓比值最多偏 ±6%;所以判準是「最大比值 / 最小比值 ≤ 1.12」。
+    很窄的範圍(< 1.5 倍)本來就退回線性刻度,那時對數軸近乎直線,不在這條檢查內。
+    每個範圍至少要 3 條 —— 只剩 0–1 條格線的對數軸等於沒有刻度。
+    """
+    import math
+    cases = interactions_run["interactions"]["logTicks"]
+    assert len(cases) == 4, cases
+    for c in cases:
+        t = c["ticks"]
+        assert len(t) >= 3, f"範圍 {c['lo']}–{c['hi']} 只畫出 {len(t)} 條刻度:{t}"
+        assert all(c["lo"] <= v <= c["hi"] for v in t), f"刻度跑出範圍:{c}"
+        if c["hi"] / c["lo"] < 1.5:
+            continue
+        ratios = [b / a for a, b in zip(t, t[1:])]
+        assert max(ratios) / min(ratios) <= 1.12, (
+            f"範圍 {c['lo']}–{c['hi']} 的刻度 {t} 相鄰比值 {[round(r, 3) for r in ratios]} 不一致,"
+            "在對數軸上會忽寬忽窄")
+
+
+def test_chart_legend_ramp_is_sampled_from_riskColor(interactions_run: dict) -> None:
+    """圖例色條的顏色必須由 riskColor() 產生,兩端是 24%(最小非零階)與 100%。
+    在 CSS 裡另抄一份色碼就是第 N+1 份定義 —— 改了風險色,圖例不會跟著變,而畫面不會報錯。"""
+    inter = interactions_run["interactions"]
+    bg = inter["ckRampBg"].replace(" ", "")
+    lo, hi = (c.replace(" ", "") for c in inter["ckRampEnds"])
+    assert bg.startswith("linear-gradient("), f"圖例色條不是漸層:{inter['ckRampBg']!r}"
+    assert lo in bg and hi in bg, (
+        f"圖例色條 {inter['ckRampBg']!r} 沒有用 riskColor(0.24)={lo} 與 riskColor(1)={hi}")
+    assert bg.index(lo) < bg.index(hi), "圖例色條方向反了:左端應是 24%、右端 100%"

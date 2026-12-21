@@ -1049,3 +1049,21 @@ def test_interactive_controls_share_unified_hover_active_focus_states(css: str) 
     assert pill_cr >= 4.5, (
         f"選中膠囊 `.cpill.on` ({on_fg} on {on_bg}) 對比只有 {pill_cr:.2f}:1,低於 4.5:1"
     )
+
+
+def test_the_zone_names_under_the_bar_are_the_states_the_code_uses(css: str) -> None:
+    """水位條下的區段名稱(2026-12-21 新增)必須就是 `renderTemp()` 的四個分級字串,
+    分界讀同一組 `--t1` / `--t2`。名稱寫錯一個字,畫面上「亮起的那段」就永遠不會亮
+    (亮哪段是用同一個字串比對的),而且不會有任何錯誤訊息。"""
+    html = INDEX.read_text(encoding="utf-8")
+    fn = re.search(r"function renderTemp\([^)]*\)\{(.*?)\n\}", html, re.S)
+    assert fn, "找不到 renderTemp()"
+    m = re.search(r'const st=uni===0\?"([^"]+)":uni<[\d.]+\?"([^"]+)":uni<[\d.]+\?"([^"]+)":"([^"]+)"', fn.group(1))
+    assert m, "renderTemp() 的分級式變了 —— 請重寫這條"
+    block = re.search(r'<div class="tempzones" id="tempzones">(.*?)</div>', html, re.S)
+    assert block, "找不到 `.tempzones`"
+    names = re.findall(r'<span class="z\d">([^<]*)</span>', block.group(1))
+    assert names == list(m.groups()), f"區段名稱 {names} 與 renderTemp() 的分級 {list(m.groups())} 不同"
+    for sel in (r"\.tempzones \.z1\{left:0;right:calc\(100% - var\(--t1\)\)",
+                r"\.tempzones \.z2\{left:var\(--t1\);right:calc\(100% - var\(--t2\)\)"):
+        assert re.search(sel, css), f"找不到 `{sel}` —— 區段分界必須讀同一組 --t 變數"
