@@ -867,14 +867,14 @@ def test_log_scale_ticks_are_evenly_spaced_on_the_log_axis(interactions_run: dic
     """對數軸上「等距」= 相鄰刻度的比值相同。舊版 1-2-3-5 序列(300、500、1000、2000、3000…)
     比值在 ×1.5 到 ×2 之間跳,畫出來間距忽大忽小(2026-12-21 使用者截圖指出)。
 
-    取四種範圍:全段(約 24 倍)、15 年(約 6 倍)、8 年(約 3 倍)、3 年(約 1.5 倍)。
-    中段的刻度取 2 位有效數字,捨入讓比值最多偏 ±6%;所以判準是「最大比值 / 最小比值 ≤ 1.12」。
+    範圍:全段(約 24 倍)、15 年(約 6 倍)、8 年(約 3 倍),以及 Antigravity 審查找到的三個反例
+    (681–1362、814–1221 跨過 1,000;520–3380 剛過 6 倍、×2 序列只湊到 2 條)。
+    中段的刻度以整條軸同一個單位捨入,判準是「最大比值 / 最小比值 ≤ 1.12」。
     很窄的範圍(< 1.5 倍)本來就退回線性刻度,那時對數軸近乎直線,不在這條檢查內。
     每個範圍至少要 3 條 —— 只剩 0–1 條格線的對數軸等於沒有刻度。
     """
-    import math
     cases = interactions_run["interactions"]["logTicks"]
-    assert len(cases) == 4, cases
+    assert len(cases) == 6, cases
     for c in cases:
         t = c["ticks"]
         assert len(t) >= 3, f"範圍 {c['lo']}–{c['hi']} 只畫出 {len(t)} 條刻度:{t}"
@@ -897,3 +897,18 @@ def test_chart_legend_ramp_is_sampled_from_riskColor(interactions_run: dict) -> 
     assert lo in bg and hi in bg, (
         f"圖例色條 {inter['ckRampBg']!r} 沒有用 riskColor(0.24)={lo} 與 riskColor(1)={hi}")
     assert bg.index(lo) < bg.index(hi), "圖例色條方向反了:左端應是 24%、右端 100%"
+
+
+def test_date_axis_labels_use_a_fixed_step(interactions_run: dict) -> None:
+    """X 軸標籤必須是固定步長、只標整除的那一期。舊版「夠遠就畫」會出現 2017 → 2019 → 2020
+    這種跳號(2026-12-21 截圖)。判準:至少 3 個標籤,相鄰標籤的期數差全部相同,且每個都整除那個步長。"""
+    labels = interactions_run["interactions"]["axisLabels"]
+    assert len(labels) >= 3, f"X 軸只畫出 {labels}"
+    def idx(t: str) -> int:
+        return int(t[:4]) * 12 + (int(t[5:7]) - 1 if len(t) > 4 else 0)
+    unit = 1 if len(labels[0]) > 4 else 12
+    nums = [idx(t) for t in labels]
+    gaps = {b - a for a, b in zip(nums, nums[1:])}
+    assert len(gaps) == 1, f"X 軸標籤 {labels} 的間隔不一致:{sorted(gaps)}"
+    step = gaps.pop()
+    assert step > 0 and all(n % step == 0 for n in nums), f"X 軸標籤 {labels} 沒有落在步長 {step // unit} 的整除點"

@@ -185,10 +185,11 @@
     outline:1px solid rgba(12,13,15,.65);transition:left .7s cubic-bezier(.2,.7,.2,1)}
   .tval{position:absolute;top:-23px;left:0;font:700 var(--fz-note)/1 var(--mono);transform:translateX(-50%);
     transition:left .7s cubic-bezier(.2,.7,.2,1),transform .7s cubic-bezier(.2,.7,.2,1);font-variant-numeric:tabular-nums;
-    padding:2px 5px;border-radius:var(--r-sm);color:#0b0c0e;white-space:nowrap}
+    padding:2px 5px;border-radius:var(--r-sm);color:#0b0c0e;background:var(--muted);white-space:nowrap}
   /* 指針數字是一顆風險色底的膠片(底色由 renderTemp() 寫,與大數字同一個 riskColor),
      字用字面量深色 —— 背景 token 不准當字色(test_no_background_token_is_used_as_a_text_colour)。
      #0b0c0e 在八個階梯色上最低對比是 100% 那階的 rose,約 5.6:1。
+     資料回來之前(佔位符「·」)底色是 --muted,否則深色字直接落在 --surf2 上只有 1.2:1。
      水平位移由 renderTemp() 寫成 translateX(-pct%):0% 時膠片左緣對齊指針、100% 時右緣對齊,
      兩端都不會超出條子 —— 舊的固定 -50% 在 0–5% 時會讓數字掉出卡片左緣。 */
   /* 刻度字 = 純數字,位置讀 --t1 / --t2(與刻度線同一個來源)。
@@ -277,7 +278,7 @@
   .chartbar{display:none;flex-wrap:wrap;justify-content:space-between;align-items:center;
     gap:var(--s2);margin:6px 0 8px}
   .chartbar.on{display:flex}
-  /* 分段膠囊:每組一條軌道(比卡片更深的底 + 髮絲邊),選中的那顆浮起來(surf2 底 + teal 框,不加陰影)。
+  /* 分段膠囊:每組一條軌道(比卡片更深的底 + 髮絲邊),選中的那顆是實心(teal 淡底 + teal 框,不加陰影)。
      軌道本身不可點,所以 hover/active 語彙仍只掛在 .cpill 上(test_pwa_layout 統一互動狀態)。 */
   .cgrp{display:flex;flex-wrap:wrap;gap:2px;align-items:center;padding:2px;
     background:var(--ink);border:1px solid var(--line);border-radius:var(--r-sm)}
@@ -306,7 +307,7 @@
   /* 圖例:原本是標題列裡四個 8px 方塊 +「現金 0→100%」,讀不出哪個顏色是多少。
      改成一條連續色條(riskColor 本來就是連續內插,不是四個桶)+ 兩端的實際數字。 */
   .chartkey{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;margin:0 0 var(--s2);
-    font:500 var(--fz-note) var(--sans);color:var(--faint);font-variant-numeric:tabular-nums}
+    font:500 var(--fz-lab) var(--sans);color:var(--faint);font-variant-numeric:tabular-nums}
   .chartkey .ck{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
   .ck0{display:inline-block;width:12px;height:8px;border:1px solid var(--faint);border-radius:1px}
   .ckramp{display:inline-block;width:72px;height:8px;border-radius:1px;background:var(--amber)}
@@ -648,8 +649,9 @@
     </div>
   </div>
   <!-- 圖例:現金水位色階 + 價格線。色條由 paintChartKey() 用 riskColor() 取色(不另抄色碼),
-       週線與月頻退回兩種模式都會畫。0% 在圖上不畫色帶,所以圖例寫「無色帶」,不給它一個顏色。 -->
-  <div class="chartkey" id="chartkey"><span class="ck"><i class="ck0"></i>現金 0% 無色帶</span><span class="ck">24%<i class="ckramp" id="ckramp"></i>100%</span><span class="ck"><i class="sw ln"></i>S&amp;P</span></div>
+       週線與月頻退回兩種模式都會畫。0% 與缺資料在圖上都不畫顏色,圖例照實寫兩者,不給 0% 一個顏色
+       (讀數列對缺資料寫「缺資料」,兩者在那裡分得開)。 -->
+  <div class="chartkey" id="chartkey"><span class="ck"><i class="ck0"></i>無色 = 0% 或缺資料</span><span class="ck">24%<i class="ckramp" id="ckramp"></i>100%</span><span class="ck"><i class="sw ln"></i>S&amp;P</span></div>
   <div class="chartreadout" id="chartreadout"></div>
   <div class="sr-only" id="chartlive" aria-live="polite"></div>
   <canvas id="chart" tabindex="0" role="img" aria-label="現金水位歷史圖表" aria-describedby="chartnote" aria-keyshortcuts="ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight PageUp PageDown Home End + - Escape" width="720" height="340"></canvas>
@@ -1863,9 +1865,11 @@ function nicePriceTicks(lo,hi,scale){
     }
     if(ratio>=1.5){
       // 4 個刻度落在每一格的對數中點(k+0.5),兩端不會因捨入跑出範圍而被丟掉
-      const r=Math.pow(ratio,1/4), out=[];
+      // 捨入單位整條軸只取一個(由 lo 決定):逐個刻度各取 2 位有效數字的話,跨過 1,000 時
+      // 單位從 10 跳到 100,捨入誤差放大 10 倍,間距又不等了(Antigravity 審查實測 681–1362 → 比值差 15%)。
+      const r=Math.pow(ratio,1/4), out=[], p=Math.pow(10,Math.floor(Math.log10(lo))-1);
       for(let k=0;k<4;k++){
-        const raw=lo*Math.pow(r,k+0.5), p=Math.pow(10,Math.floor(Math.log10(raw))-1);
+        const raw=lo*Math.pow(r,k+0.5);
         const v=Math.round(raw/p)*p;
         if(v>=lo&&v<=hi&&(!out.length||v>out[out.length-1]))out.push(v);
       }
@@ -2113,12 +2117,12 @@ function drawWeeklyChart(){
     // 副軸:11px 等寬(與主軸同字級;舊版 10px 是全頁最小的字),頂端標「VIX」說明這是哪一條軸
     ctx.fillStyle=WEEKLY_COLORS.faint; ctx.font="11px "+WEEKLY_MONO;
     ctx.textAlign="left"; ctx.textBaseline="top";
-    ctx.fillText("VIX",W-pad.r+3,1);
+    ctx.fillText("VIX",W-pad.r+5,1);
     ctx.textBaseline="middle";
     const vStep=vTop>60?20:15;
     for(let v=vStep;v<=vTop;v+=vStep){
       const gy=Math.round(vyOf(v))+0.5;
-      if(gy>=pad.t+14&&gy<=pad.t+ih-4) ctx.fillText(String(v),W-pad.r+3,gy);
+      if(gy>=pad.t+14&&gy<=pad.t+ih-4) ctx.fillText(String(v),W-pad.r+5,gy);   // +5:最新價圓點向右突出 4.25px
     }
   }
 
@@ -2241,7 +2245,7 @@ function drawWeeklyChart(){
   const perStep=showYm?52.18/12:52.18;   // 一個月 / 一年 約幾週
   let stepN=steps[steps.length-1];
   for(const k of steps){ if(pxPerWeek*perStep*k>=labW){stepN=k; break;} }
-  let lastLabel="";
+  let lastLabel="", lastLX=-1e9;
   for(let i=i0;i<=i1;i++){
     const y=+rows[i][0].slice(0,4), mo=+rows[i][0].slice(5,7);
     const lbl=showYm?rows[i][0].slice(0,7):String(y);
@@ -2250,6 +2254,9 @@ function drawWeeklyChart(){
     if(showYm?((y*12+mo-1)%stepN!==0):(y%stepN!==0))continue;
     const lx=xOf(i), half=labW/2-10;
     if(lx-half<pad.l-4||lx+half>W-pad.r+4)continue;
+    // 像素保險:資料缺週時一列不等於一週,步長算出來的間距可能比字還窄 —— 那時寧可少畫一個
+    if(lx-lastLX<labW-8)continue;
+    lastLX=lx;
     if(dateTag&&lx>dateTag.x0-28&&lx<dateTag.x1+28)continue;
     ctx.fillText(lbl,lx,H-6);
   }
