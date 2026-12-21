@@ -209,7 +209,11 @@ def test_weekly_band_alpha_scales_monotonically_with_cash_and_skips_zero(
     """階段 5 週線背景色帶可分辨度:
       - cash=0 不畫(回傳 null,畫布無對應色帶)
       - 透明度隨 cash 單調不減,且高水位(100%)嚴格比小減碼(24%)更不透明,
-        落在約 0.12–0.30 範圍內,且確實畫在畫布上
+        落在約 0.05–0.16 範圍內,且確實畫在畫布上
+
+    2026-12-21 改版:範圍從 0.12–0.30 降到 0.05–0.16。走勢線是主角,背景只負責
+    「這段在避險」;讀水位改看繪圖區下方的水位軌(由 weekly_chart_bridge 的 stripsValid 釘住)。
+    上限 0.16 是這次改版要守的那件事 —— 回到 0.30 就是又跟走勢線搶視線。
     """
     inter = interactions_run["interactions"]
     entries = inter["bandByCash"]
@@ -225,8 +229,8 @@ def test_weekly_band_alpha_scales_monotonically_with_cash_and_skips_zero(
         m = rgba_re.fullmatch(e["color"] or "")
         assert m, f"cash={e['cash']} 的色帶格式不是 rgba(r,g,b,a):{e['color']!r}"
         alpha = float(m.group(1))
-        assert 0.12 <= alpha <= 0.30, (
-            f"cash={e['cash']} 的色帶 alpha={alpha} 超出 0.12–0.30 規格範圍"
+        assert 0.05 <= alpha <= 0.16, (
+            f"cash={e['cash']} 的色帶 alpha={alpha} 超出 0.05–0.16 規格範圍"
         )
         parsed.append((e["cash"], alpha, e["color"]))
 
@@ -239,7 +243,7 @@ def test_weekly_band_alpha_scales_monotonically_with_cash_and_skips_zero(
     # 嚴格拉開小減碼與全現金的差距(避免退回定值 0.18 仍靜靜通過)
     lo_cash, lo_alpha, lo_col = parsed[0]
     hi_cash, hi_alpha, hi_col = parsed[-1]
-    assert hi_alpha - lo_alpha >= 0.08, (
+    assert hi_alpha - lo_alpha >= 0.05, (
         f"全現金({hi_cash*100:.0f}%, alpha={hi_alpha})與小減碼({lo_cash*100:.0f}%, alpha={lo_alpha})"
         "透明度差距過小,在暗底上仍分不出來"
     )
@@ -853,3 +857,58 @@ def test_mouse_drag_on_navigator_does_not_select_text(html: str, interactions_ru
     assert d["mousePrevented"] is True and d["touchPrevented"] is False, d
     rule = re.search(r"#chartnav\{([^}]*)\}", html)
     assert rule and "user-select:none" in rule.group(1), "#chartnav 沒有 user-select:none"
+
+
+# ==========================================================================
+# 2026-12-21 視覺改版:對數刻度等距、圖例色條取自 riskColor()
+# ==========================================================================
+
+def test_log_scale_ticks_are_evenly_spaced_on_the_log_axis(interactions_run: dict) -> None:
+    """對數軸上「等距」= 相鄰刻度的比值相同。舊版 1-2-3-5 序列(300、500、1000、2000、3000…)
+    比值在 ×1.5 到 ×2 之間跳,畫出來間距忽大忽小(2026-12-21 使用者截圖指出)。
+
+    範圍:全段(約 24 倍)、15 年(約 6 倍)、8 年(約 3 倍),以及 Antigravity 審查找到的三個反例
+    (681–1362、814–1221 跨過 1,000;520–3380 剛過 6 倍、×2 序列只湊到 2 條)。
+    中段的刻度以整條軸同一個單位捨入,判準是「最大比值 / 最小比值 ≤ 1.12」。
+    很窄的範圍(< 1.5 倍)本來就退回線性刻度,那時對數軸近乎直線,不在這條檢查內。
+    每個範圍至少要 3 條 —— 只剩 0–1 條格線的對數軸等於沒有刻度。
+    """
+    cases = interactions_run["interactions"]["logTicks"]
+    assert len(cases) == 6, cases
+    for c in cases:
+        t = c["ticks"]
+        assert len(t) >= 3, f"範圍 {c['lo']}–{c['hi']} 只畫出 {len(t)} 條刻度:{t}"
+        assert all(c["lo"] <= v <= c["hi"] for v in t), f"刻度跑出範圍:{c}"
+        if c["hi"] / c["lo"] < 1.5:
+            continue
+        ratios = [b / a for a, b in zip(t, t[1:])]
+        assert max(ratios) / min(ratios) <= 1.12, (
+            f"範圍 {c['lo']}–{c['hi']} 的刻度 {t} 相鄰比值 {[round(r, 3) for r in ratios]} 不一致,"
+            "在對數軸上會忽寬忽窄")
+
+
+def test_chart_legend_ramp_is_sampled_from_riskColor(interactions_run: dict) -> None:
+    """圖例色條的顏色必須由 riskColor() 產生,兩端是 24%(最小非零階)與 100%。
+    在 CSS 裡另抄一份色碼就是第 N+1 份定義 —— 改了風險色,圖例不會跟著變,而畫面不會報錯。"""
+    inter = interactions_run["interactions"]
+    bg = inter["ckRampBg"].replace(" ", "")
+    lo, hi = (c.replace(" ", "") for c in inter["ckRampEnds"])
+    assert bg.startswith("linear-gradient("), f"圖例色條不是漸層:{inter['ckRampBg']!r}"
+    assert lo in bg and hi in bg, (
+        f"圖例色條 {inter['ckRampBg']!r} 沒有用 riskColor(0.24)={lo} 與 riskColor(1)={hi}")
+    assert bg.index(lo) < bg.index(hi), "圖例色條方向反了:左端應是 24%、右端 100%"
+
+
+def test_date_axis_labels_use_a_fixed_step(interactions_run: dict) -> None:
+    """X 軸標籤必須是固定步長、只標整除的那一期。舊版「夠遠就畫」會出現 2017 → 2019 → 2020
+    這種跳號(2026-12-21 截圖)。判準:至少 3 個標籤,相鄰標籤的期數差全部相同,且每個都整除那個步長。"""
+    labels = interactions_run["interactions"]["axisLabels"]
+    assert len(labels) >= 3, f"X 軸只畫出 {labels}"
+    def idx(t: str) -> int:
+        return int(t[:4]) * 12 + (int(t[5:7]) - 1 if len(t) > 4 else 0)
+    unit = 1 if len(labels[0]) > 4 else 12
+    nums = [idx(t) for t in labels]
+    gaps = {b - a for a, b in zip(nums, nums[1:])}
+    assert len(gaps) == 1, f"X 軸標籤 {labels} 的間隔不一致:{sorted(gaps)}"
+    step = gaps.pop()
+    assert step > 0 and all(n % step == 0 for n in nums), f"X 軸標籤 {labels} 沒有落在步長 {step // unit} 的整除點"

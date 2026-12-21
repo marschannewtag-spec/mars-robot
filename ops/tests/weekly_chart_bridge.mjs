@@ -602,7 +602,11 @@ if (scenario === "interactions") {
   const rgbOf = (c) => (c.match(/^rgba?\((\d+,\d+,\d+)/) || [])[1];
   const alphaOf = (c) => Number((c.match(/,([\d.]+)\)$/) || [])[1]);
   const bodyRects = rec.log.fillRects.filter((r) => r.stops);
-  const stripRects = rec.log.fillRects.filter((r) => !r.stops);
+  // 水位軌的空軌道:一條 --track 色、與水位軌同高同 y 的底;它不是資料,另外點名,其餘無漸層的 fillRect 都必須是水位軌
+  const railH = w.eval("WEEKLY_BAND_STRIP"), trackColor = w.eval("WEEKLY_COLORS.grid");
+  const trackRects = rec.log.fillRects.filter((r) => !r.stops && r.fillStyle === trackColor);
+  const stripRects = rec.log.fillRects.filter((r) => !r.stops && r.fillStyle !== trackColor);
+  const trackY = trackRects.length === 1 ? trackRects[0].y : NaN;
   const drawnBands = [...new Set(bodyRects.map((r) => r.stops[0].c))];
   const drawnStrips = [...new Set(stripRects.map((r) => r.fillStyle))];
   // 主體:兩個色標、頂端是合法 weeklyBandColor、底端同色且更淡但不是 0、漸層由上往下
@@ -612,12 +616,28 @@ if (scenario === "interactions") {
     && rgbOf(r.stops[1].c) === rgbOf(r.stops[0].c)
     && alphaOf(r.stops[1].c) < alphaOf(r.stops[0].c) && alphaOf(r.stops[1].c) > 0
     && r.gy0 < r.gy1);
-  // 頂帶:每一段主體正上方都有一條同 x、同寬、同色系的實色帶,而且只有它們
-  const stripsValid = stripRects.length === bodyRects.length && stripRects.every((sr) =>
-    validStripColors.has(sr.fillStyle) && sr.h > 0 && sr.h <= 4
-    && bodyRects.some((br) => br.x === sr.x && br.w === sr.w && br.y === sr.y && rgbOf(br.stops[0].c) === rgbOf(sr.fillStyle)));
+  // 水位軌(2026-12-21 起在繪圖區【下方】):每一段淡色塊正下方都有一條同 x、同寬、同色系的實色段,
+  // 落在唯一那條空軌道上、高度等於軌道高,而且整段在淡色塊底緣之下(不得疊進繪圖區)。
+  const plotLeft = bodyRects.length ? Math.min(...bodyRects.map((r) => r.x)) : NaN;
+  const plotRight = bodyRects.length ? Math.max(...bodyRects.map((r) => r.x + r.w)) : NaN;
+  const cvH = dom.window.document.getElementById("chart").clientHeight || w.chartFallbackH();
+  const railGap = w.eval("WEEKLY_RAIL_GAP");
+  const stripsValid = trackRects.length === 1 && railH >= 4 && railH <= 12 && railGap >= 2
+    && trackRects[0].h === railH && trackRects[0].w > 0
+    && trackRects[0].x <= plotLeft && trackRects[0].x + trackRects[0].w >= plotRight
+    && trackRects[0].y + railH <= cvH
+    && stripRects.length === bodyRects.length && stripRects.every((sr) =>
+    validStripColors.has(sr.fillStyle) && sr.h === railH && sr.y === trackY
+    && bodyRects.some((br) => br.x === sr.x && br.w === sr.w && sr.y >= br.y + br.h + railGap && rgbOf(br.stops[0].c) === rgbOf(sr.fillStyle)));
   const allBandsValid = bodiesValid && stripsValid;
   const riskColorOverflowMatchesFull = w.riskColor(1.2) === w.riskColor(1.0);
+  // 對數刻度(2026-12-21):全段、15 年、8 年三種寬度,加上審查找到的三個跨 1,000 / 剛過 6 倍的反例
+  const axisLabels = rec.log.texts.filter((t) => /^\d{4}(-\d\d)?$/.test(t.txt)).map((t) => t.txt);
+  const logTicks = [[300, 7300], [2300, 7000], [1100, 7000], [681, 1362], [814, 1221], [520, 3380]].map(([lo, hi]) =>
+    ({ lo, hi, ticks: w.nicePriceTicks(lo, hi, "log") }));
+  // 圖例色條:背景必須由 riskColor() 取樣(24% 與 100% 兩端)
+  const ckRampBg = (dom.window.document.getElementById("ckramp") || {}).style?.background || "";
+  const ckRampEnds = [w.riskColor(0.24), w.riskColor(1)];
 
   // 區間切換: 3y / 8y / 15y
   btnRange("3y").click();
@@ -808,6 +828,7 @@ if (scenario === "interactions") {
     drawnStrips,
     allBandsValid,
     riskColorOverflowMatchesFull,
+    logTicks, ckRampBg, ckRampEnds, axisLabels,
     after3y,
     after15y,
     after8y,

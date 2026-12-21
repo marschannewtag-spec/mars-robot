@@ -96,7 +96,7 @@
     margin:calc(-1*var(--pad)) calc(-1*var(--pad)) 12px;padding:11px var(--pad);
     border-bottom:1px solid var(--line)}
   .block>h2 .ht{white-space:nowrap}
-  .block>h2 .lg{font:500 var(--fz-note) var(--sans);color:var(--faint);
+  .block>h2 .lg{font:500 var(--fz-lab) var(--sans);color:var(--faint);
     font-variant-numeric:tabular-nums;text-align:right;min-width:0}
   /* 區塊內的分隔:一條線,不是一個新盒子。 */
   /* 圖例的色塊就是柱子縮小後的樣子 —— 四個色階 + 一條線。
@@ -162,14 +162,14 @@
        值必須等於 renderTemp() 裡的分級門檻(uni<0.42 / uni<0.90),
        由 test_the_scale_marks_the_thresholds_the_code_actually_uses 釘住。 */
   .tempwrap{--t1:42%; --t2:90%}
-  /* 上方 margin 要容得下 .tval(它定位在 top:-21px)。16px 時實測與
+  /* 上方 margin 要容得下 .tval(它定位在 top:-23px;2026-12-21 起是膠片)。16px 時實測與
      上一行重疊 5px —— 水位落在 20-30% 區間時那個數字會壓到文字。 */
   /* 高度 10px。曾經是 13px、收到 6px、再回到 10px —— 這一輪是使用者指定加粗。
      ⚠ 加粗時指針與刻度線必須一起放大,否則它們會被條子吃掉:
        .tmark 要維持上下各突出 4px(所以 height = bar + 8),
        .ttick 的 top/bottom 負值也跟著走。只改 bar 一個數字的話,
        指針會變成「條子裡的一小截白」,而它的工作是標出位置。 */
-  .tempbar{position:relative;height:10px;border-radius:2px;margin:24px 0 7px;
+  .tempbar{position:relative;height:10px;border-radius:2px;margin:26px 0 7px;
     background:var(--track)}
   .tfill{position:absolute;left:0;top:0;bottom:0;border-radius:2px;
     transition:width .7s cubic-bezier(.2,.7,.2,1)}
@@ -183,8 +183,15 @@
      語意與實作一致,也不佔版位。 */
   .tmark{position:absolute;top:-4px;left:0;width:3px;height:18px;background:#fff;border-radius:2px;
     outline:1px solid rgba(12,13,15,.65);transition:left .7s cubic-bezier(.2,.7,.2,1)}
-  .tval{position:absolute;top:-21px;left:0;font:700 var(--fz-note) var(--mono);transform:translateX(-50%);
-    transition:left .7s cubic-bezier(.2,.7,.2,1);font-variant-numeric:tabular-nums}
+  .tval{position:absolute;top:-23px;left:0;font:700 var(--fz-note)/1 var(--mono);transform:translateX(-50%);
+    transition:left .7s cubic-bezier(.2,.7,.2,1),transform .7s cubic-bezier(.2,.7,.2,1);font-variant-numeric:tabular-nums;
+    padding:2px 5px;border-radius:var(--r-sm);color:#0b0c0e;background:var(--muted);white-space:nowrap}
+  /* 指針數字是一顆風險色底的膠片(底色由 renderTemp() 寫,與大數字同一個 riskColor),
+     字用字面量深色 —— 背景 token 不准當字色(test_no_background_token_is_used_as_a_text_colour)。
+     #0b0c0e 在八個階梯色上最低對比是 100% 那階的 rose,約 5.6:1。
+     資料回來之前(佔位符「·」)底色是 --muted,否則深色字直接落在 --surf2 上只有 1.2:1。
+     水平位移由 renderTemp() 寫成 translateX(-pct%):0% 時膠片左緣對齊指針、100% 時右緣對齊,
+     兩端都不會超出條子 —— 舊的固定 -50% 在 0–5% 時會讓數字掉出卡片左緣。 */
   /* 刻度字 = 純數字,位置讀 --t1 / --t2(與刻度線同一個來源)。
      ⚠ 端點 0 與 100 刻意不畫:它們不帶門檻資訊,而 320px 下 90 與 100
        只剩 2px 間距,讀起來像「90100」(實測)。 */
@@ -193,6 +200,16 @@
   .tempscale span{position:absolute;top:0;white-space:nowrap;transform:translateX(-50%)}
   .tempscale span:nth-child(1){left:var(--t1)}
   .tempscale span:nth-child(2){left:var(--t2)}
+  /* 區段名稱:刻度數字(42 / 90)的下一列,寫出每一段叫什麼。名稱與分界就是 renderTemp() 的四級,
+     分界讀同一組 --t1 / --t2,不另寫百分比。目前所在那一段由 renderTemp() 加 .on 並寫上風險色。
+     其餘維持 --faint(不降透明度:--faint 在 --surf2 上 5.38:1,再淡就跌破 4.5)。 */
+  .tempzones{position:relative;height:17px;margin-top:1px;font:500 var(--fz-note) var(--sans);color:var(--faint)}
+  .tempzones span{position:absolute;top:0;white-space:nowrap}
+  .tempzones .z0{left:0}
+  .tempzones .z1{left:0;right:calc(100% - var(--t1));text-align:center}
+  .tempzones .z2{left:var(--t1);right:calc(100% - var(--t2));text-align:center}
+  .tempzones .z3{right:0}
+  .tempzones span.on{font-weight:700}
   .templab{display:flex;align-items:baseline;gap:8px;
     font:600 var(--fz-lab) var(--sans);color:var(--muted)}
   .templab b{font-size:var(--fz-body);font-weight:700}
@@ -236,12 +253,15 @@
   .hst{flex:1 1 150px;min-width:0;border-left:2px solid var(--track);
     padding:3px 0 3px 10px;display:flex;flex-direction:column;gap:2px}
   .hst .hl{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
-  .hst .k{font:600 var(--fz-lab) var(--sans);color:var(--muted)}
-  .hst .x{font:700 var(--fz-h) var(--mono);font-variant-numeric:tabular-nums}
+  .hst .k{font:600 var(--fz-note) var(--sans);color:var(--faint)}
+  /* 第三級讀數(主次:大數字 → 兩條腿 → 這三顆):數字比兩腿小一階,標籤退到 --faint。 */
+  .hst .x{font:600 var(--fz-body) var(--mono);font-variant-numeric:tabular-nums}
   /* 「更新」那一顆的值是文字(剛剛 / 離線快取),不是數字 ——
      等寬字沒有中文,那兩個字會掉到另一套字體。規則是「等寬只給數字」。 */
   #sfresh{font-family:var(--sans)}
-  .hst .y{font:400 var(--fz-note) var(--sans);color:var(--faint);overflow-wrap:anywhere}
+  .hst .y{font:400 var(--fz-note) var(--sans);color:var(--faint);word-break:keep-all;overflow-wrap:break-word}
+  /* keep-all:中文詞不在字中間斷(375px 曾斷成「每日 · 本專案鏡」/「像」);
+     break-word 仍讓放不下的長字串(例:SPY/TwelveData)在必要時斷開,不會撐出水平捲動。 */
   /* 窄於 700:三顆並排成一列(標籤 / 數值 / 說明 三行直排),不是各佔一整列 ——
      各佔一列時 hero 多出約 140px,圖表又被推回第一屏外面(`實測` 375px:702 vs 這樣排的 ~590)。 */
   @media(max-width:699px){
@@ -258,7 +278,7 @@
   .chartbar{display:none;flex-wrap:wrap;justify-content:space-between;align-items:center;
     gap:var(--s2);margin:6px 0 8px}
   .chartbar.on{display:flex}
-  /* 分段膠囊:每組一條軌道(比卡片更深的底 + 髮絲邊),選中的那顆浮起來(surf2 底 + teal 框,不加陰影)。
+  /* 分段膠囊:每組一條軌道(比卡片更深的底 + 髮絲邊),選中的那顆是實心(teal 淡底 + teal 框,不加陰影)。
      軌道本身不可點,所以 hover/active 語彙仍只掛在 .cpill 上(test_pwa_layout 統一互動狀態)。 */
   .cgrp{display:flex;flex-wrap:wrap;gap:2px;align-items:center;padding:2px;
     background:var(--ink);border:1px solid var(--line);border-radius:var(--r-sm)}
@@ -266,9 +286,10 @@
     border-radius:3px;padding:4px 11px;min-height:28px;
     font:600 var(--fz-note) var(--sans);font-variant-numeric:tabular-nums;
     cursor:pointer;transition:background .18s,border-color .18s,color .18s,transform .1s;white-space:nowrap}
-  .cpill:hover{border-color:var(--teal);color:var(--text)}
+  .cpill:hover{border-color:var(--teal);color:var(--text);background:rgba(255,255,255,.05)}
   .cpill:active{transform:scale(.97)}
-  .cpill.on{background:var(--surf2);border-color:var(--teal);color:var(--teal)}
+  .cpill.on{background:rgba(94,234,212,.16);border-color:var(--teal);color:var(--teal)}
+  /* 選中 = 實心(teal 淡底 + teal 字 + 框);hover = 只亮框與一層薄底。兩者不再只差一個字色。 */
   /* 讀數列 = 一排數據膠片(日期 / S&P / VIX / 現金)。可換行、不裁切:
      最後一段是現金 %,任何橫向捲動都會先藏掉它。 */
   .chartreadout{display:none;margin-bottom:8px;
@@ -283,6 +304,13 @@
   .chartreadout .chip .k{color:var(--muted)}
   .chartreadout .m{font-family:var(--mono);font-variant-numeric:tabular-nums lining-nums;color:var(--text)}
   .chartreadout .mc{font-family:var(--mono);font-variant-numeric:tabular-nums lining-nums;font-weight:700}
+  /* 圖例:原本是標題列裡四個 8px 方塊 +「現金 0→100%」,讀不出哪個顏色是多少。
+     改成一條連續色條(riskColor 本來就是連續內插,不是四個桶)+ 兩端的實際數字。 */
+  .chartkey{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;margin:0 0 var(--s2);
+    font:500 var(--fz-lab) var(--sans);color:var(--faint);font-variant-numeric:tabular-nums}
+  .chartkey .ck{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+  .ck0{display:inline-block;width:12px;height:8px;border:1px solid var(--faint);border-radius:1px}
+  .ckramp{display:inline-block;width:72px;height:8px;border-radius:1px;background:var(--amber)}
   /* 底部總覽軸:全段縮影 + 可拖曳視窗。滑鼠與觸控用;鍵盤沿用主圖(方向鍵、Shift+方向鍵、PageUp/Down、+/−)。
      touch-action:pan-y —— 手指上下滑仍是捲頁,只有橫拖才是拖視窗。 */
   #chartnav{height:44px;margin-top:6px;cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none;
@@ -558,6 +586,7 @@
       <div class="tval" id="tval">·</div>
     </div>
     <div class="tempscale"><span>42</span><span>90</span></div>
+    <div class="tempzones" id="tempzones"><span class="z0">平靜</span><span class="z1">警戒</span><span class="z2">高風險</span><span class="z3">極端</span></div>
   </div>
 
   <div class="defnote" id="defnote"></div>
@@ -603,7 +632,7 @@
 <div class="block" id="chartpanel">
   <h2>
     <span class="ht">現金水位歷史<span class="chartmode" id="chartmode">月頻檢視</span></span>
-    <span class="lg" id="chartlg"><i class="sw" style="background:var(--teal)"></i><i class="sw" style="background:var(--amber)"></i><i class="sw" style="background:var(--orange)"></i><i class="sw" style="background:var(--rose)"></i> 現金 0→100%　<i class="sw ln"></i> S&P　<span id="chartasof">近 8 年</span></span>
+    <span class="lg" id="chartlg"><span id="chartasof">近 8 年</span></span>
   </h2>
   <div class="defnote" id="chartstale" role="status"></div>
   <div class="chartbar" id="chartbar">
@@ -619,6 +648,10 @@
       <button type="button" class="cpill" id="chartvix" aria-pressed="false">VIX</button>
     </div>
   </div>
+  <!-- 圖例:現金水位色階 + 價格線。色條由 paintChartKey() 用 riskColor() 取色(不另抄色碼),
+       週線與月頻退回兩種模式都會畫。0% 與缺資料在圖上都不畫顏色,圖例照實寫兩者,不給 0% 一個顏色
+       (讀數列對缺資料寫「缺資料」,兩者在那裡分得開)。 -->
+  <div class="chartkey" id="chartkey"><span class="ck"><i class="ck0"></i>無色 = 0% 或缺資料</span><span class="ck">24%<i class="ckramp" id="ckramp"></i>100%</span><span class="ck"><i class="sw ln"></i>S&amp;P</span></div>
   <div class="chartreadout" id="chartreadout"></div>
   <div class="sr-only" id="chartlive" aria-live="polite"></div>
   <canvas id="chart" tabindex="0" role="img" aria-label="現金水位歷史圖表" aria-describedby="chartnote" aria-keyshortcuts="ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight PageUp PageDown Home End + - Escape" width="720" height="340"></canvas>
@@ -1064,6 +1097,15 @@ function riskColor(c){ // 0..1 cash -> color
     if(c<=b){const t=(c-a)/(b-a||1);return`rgb(${ca.map((v,j)=>Math.round(v+(cb[j]-v)*t)).join(",")})`;}}
   return"rgb(245,75,104)";
 }
+// 圖例色條:用 riskColor() 在 24%(最小的非零階)到 100% 之間取樣成漸層,
+// 不在 CSS 裡另抄色碼 —— 抄了就是第 N+1 份定義(四階語意色已三方對帳)。
+function paintChartKey(){
+  const el=document.getElementById("ckramp"); if(!el)return;
+  const stops=[];
+  for(let k=0;k<=8;k++){const c=0.24+(1-0.24)*k/8; stops.push(riskColor(c)+" "+Math.round(k/8*100)+"%");}
+  el.style.background="linear-gradient(90deg,"+stops.join(",")+")";
+}
+paintChartKey();
 // ⚠ 只回【動作】,不回分級名稱。
 // 分級名稱(平靜/警戒/高風險/極端)由下面溫度列的 #tempstate 說,而且只說一次。
 // 兩邊都說的時候,它們曾經互相矛盾:0.42 這一階這裡寫「轉弱」、
@@ -1156,13 +1198,15 @@ function drawChart(hist){
   x.beginPath();hist.forEach((d,i)=>{const y=sy(Math.log(d.price));i?x.lineTo(px(i),y):x.moveTo(px(i),y);});
   x.strokeStyle="rgba(255,255,255,.9)";x.lineWidth=1.5;x.stroke();
   // 現金軸的刻度字 —— 畫在柱子與 S&P 線【之後】,否則會被蓋掉。
-  x.fillStyle="#949494";x.font="11px Inter,system-ui,sans-serif";
+  // 軸上只有數字,一律等寬(與週線圖的軸、讀數膠片同一套);字型讀 :root 的 --mono,不另抄一份。
+  const axisFont="11px "+(getComputedStyle(document.documentElement).getPropertyValue("--mono").trim()||"monospace");
+  x.fillStyle="#949494";x.font=axisFont;
   x.textBaseline="middle";
   x.textAlign="right";
   TICKS.forEach(v=>{x.fillText((v*100)+"%",pad.l-7,Math.round(cy(v))+.5);});
   x.textBaseline="alphabetic";
   // year ticks
-  x.fillStyle="#949494";x.font="11px Inter,system-ui,sans-serif";x.textAlign="center";
+  x.fillStyle="#949494";x.font=axisFont;x.textAlign="center";
   let lastY="";hist.forEach((d,i)=>{const y=d.ym.slice(0,4);if(y!==lastY&&y%2===0){lastY=y;x.fillText("'"+y.slice(2),px(i),H-5);}});
 }
 // 縮放/轉向後必須重繪:像素緩衝區是在 drawChart 裡依當下寬度設定的,不重繪就會被橫向拉扁。
@@ -1217,9 +1261,13 @@ function renderTemp(uni,momC,vixC){
   $("tmark").style.left=pct+"%";
   // 進度填色:長度說「多熱」,顏色與量尺、大數字共用同一個 riskColor。
   $("tfill").style.width=pct+"%"; $("tfill").style.background=c;
-  $("tval").style.left=pct+"%"; $("tval").textContent=pct; $("tval").style.color=c;
+  $("tval").style.left=pct+"%"; $("tval").textContent=pct; $("tval").style.background=c;
+  $("tval").style.transform="translateX(-"+pct+"%)";
   const st=uni===0?"平靜":uni<0.42?"警戒":uni<0.90?"高風險":"極端";
   $("tempstate").textContent=st; $("tempstate").style.color=c;
+  // 刻度下的區段名稱:亮起的就是上面 st 那一段(同一個字串比對,不再寫一次門檻)。
+  const zs=$("tempzones")?$("tempzones").children:[];
+  for(const z of zs){const on=z.textContent===st; z.classList.toggle("on",on); z.style.color=on?c:"";}
   // 「哪條腿在主導」不在這裡說 —— 它說在那條腿自己的 pill 上,
   // 就貼在它講的那個數字旁邊。在這裡再說一次,讀的人得把視線移回去找。
 }
@@ -1642,12 +1690,16 @@ checkRegime();
 const OPS_WEEKLY="https://raw.githubusercontent.com/marschannewtag-spec/mars-robot/ops-data/ops/data/pwa/weekly_chart.json";
 const WEEKLY_STALE_DAYS=10;   // 週線停更超過 10 天即警示(對齊 config.yml pwa.weekly.max_age_days)
 const WEEKLY_MIN_SPAN=12;
-// 週線背景色帶透明度隨現金水位線性遞增(0.12–0.30),讓小減碼(24%/30%)與全現金(90%/100%)一眼可辨
-const WEEKLY_BAND_ALPHA_MIN=0.12;
-const WEEKLY_BAND_ALPHA_MAX=0.30;
-// 色帶頂部實色指示帶高度(px)與漸層底端的透明度倍率:主體由上往下淡出,讀水位靠頂帶
-const WEEKLY_BAND_STRIP=3;
-const WEEKLY_BAND_FADE=0.45;
+// 週線背景色塊透明度隨現金水位線性遞增(0.06–0.15)。2026-12-21 從 0.12–0.30 減半:
+// 走勢線是主角,背景只負責讓人看出「這段在避險」;讀水位改看底部的水位軌。
+const WEEKLY_BAND_ALPHA_MIN=0.06;
+const WEEKLY_BAND_ALPHA_MAX=0.15;
+// 水位軌:繪圖區【下方】獨立的一條實色帶(riskColor 原色),高 WEEKLY_BAND_STRIP px,與繪圖區隔 WEEKLY_RAIL_GAP px。
+// 不疊在繪圖區裡 —— 崩盤低點(正是 60–100% 的月份)的價格線會壓進色帶。原本的頂部 3px 色帶已拿掉(與它重複)。
+const WEEKLY_BAND_STRIP=8;
+const WEEKLY_RAIL_GAP=4;
+// 背景漸層底端的透明度倍率(主體由上往下淡出)
+const WEEKLY_BAND_FADE=0.6;
 // 浮動標籤用的等寬字(與 --mono 同一串;Canvas 讀不到 CSS 變數)
 const WEEKLY_MONO='"SF Mono",ui-monospace,"JetBrains Mono","Roboto Mono",Menlo,Consolas,monospace';
 // 週線圖 Canvas 色票集中定義,與 :root token 對帳(由 test_weekly_chart_pwa 驗證)
@@ -1795,17 +1847,34 @@ function clampWeeklyView(start,end,len){
 
 function nicePriceTicks(lo,hi,scale){
   if(!(hi>lo))return [lo];
+  // 對數軸:刻度必須是【等比】的,畫出來才會等距。舊版用 1-2-3-5 序列(300、500、1000、2000、3000…),
+  // 在對數軸上一格是 ×1.67、下一格 ×2、再下一格 ×1.5 —— 間距忽大忽小(2026-12-21 截圖)。
+  //   範圍很寬(hi/lo ≥ 6,例:全段 1990–):×2 序列,錨在 1000 → …250、500、1000、2000、4000、8000…
+  //   中等(1.5 ≤ hi/lo < 6,例:8 年、15 年):把範圍等比切成 4 格,每個值取 2 位有效數字
+  //     (捨入誤差 < 3%,看不出來;取 1–2–5 那種「整數」就又不等距了)
+  //   很窄(< 1.5,例:3 年或放大後):對數軸近乎直線,退回線性的整數刻度
   if(scale==="log"&&lo>0){
-    const mults=[1,2,3,5], out=[];
-    const pMin=Math.floor(Math.log10(lo))-1, pMax=Math.ceil(Math.log10(hi))+1;
-    for(let p=pMin;p<=pMax;p++){
-      const base=Math.pow(10,p);
-      for(let j=0;j<mults.length;j++){
-        const v=base*mults[j];
+    const ratio=hi/lo;
+    if(ratio>=6){
+      const out=[];
+      for(let k=Math.floor(Math.log2(lo/1000));k<=Math.ceil(Math.log2(hi/1000));k++){
+        const v=1000*Math.pow(2,k);
         if(v>=lo&&v<=hi)out.push(v);
       }
+      if(out.length>=3)return out;   // 不足 3 條(hi/lo 剛過 6)→ 往下用等比切分
     }
-    if(out.length>=3)return out.length>6?out.filter((_,i)=>i%Math.ceil(out.length/5)===0):out;
+    if(ratio>=1.5){
+      // 4 個刻度落在每一格的對數中點(k+0.5),兩端不會因捨入跑出範圍而被丟掉
+      // 捨入單位整條軸只取一個(由 lo 決定):逐個刻度各取 2 位有效數字的話,跨過 1,000 時
+      // 單位從 10 跳到 100,捨入誤差放大 10 倍,間距又不等了(Antigravity 審查實測 681–1362 → 比值差 15%)。
+      const r=Math.pow(ratio,1/4), out=[], p=Math.pow(10,Math.floor(Math.log10(lo))-1);
+      for(let k=0;k<4;k++){
+        const raw=lo*Math.pow(r,k+0.5);
+        const v=Math.round(raw/p)*p;
+        if(v>=lo&&v<=hi&&(!out.length||v>out[out.length-1]))out.push(v);
+      }
+      if(out.length>=3)return out;
+    }
   }
   const rawStep=(hi-lo)/4;
   const pow=Math.pow(10,Math.floor(Math.log10(rawStep||1)));
@@ -1909,7 +1978,8 @@ function scheduleWeeklyDraw(){
 }
 
 function weeklyPlotBox(cv,st,rect){
-  const padL=48, padR=st.showVix?34:10;
+  // 52:價格軸要放得下 5 位數加千分位(10,000)與浮動價格標籤;48 時 8,000 已貼齊左緣。
+  const padL=52, padR=st.showVix?34:10;
   const r=rect||cv.getBoundingClientRect();
   const w=r.width||cv.clientWidth||1;
   return {padL,padR,iw:Math.max(1,w-padL-padR),left:r.left||0};
@@ -1951,7 +2021,8 @@ function drawWeeklyChart(){
   const rows=st.data.rows, mMap=st.data.mMap, len=rows.length;
   const box=weeklyPlotBox(cv,st,{left:0,width:W});
   const pad={l:box.padL,r:box.padR,t:12,b:22};
-  const iw=box.iw, ih=Math.max(1,H-pad.t-pad.b);
+  const iw=box.iw, ih=Math.max(1,H-pad.t-pad.b-WEEKLY_BAND_STRIP-WEEKLY_RAIL_GAP);
+  const railY=pad.t+ih+WEEKLY_RAIL_GAP;
   const span=st.end-st.start;
   const xOf=idx=>(len<=1||span<=0)?(pad.l+iw/2):(pad.l+iw*(idx-st.start)/span);
   const i0=Math.max(0,Math.floor(st.start)), i1=Math.min(len-1,Math.ceil(st.end));
@@ -1979,12 +2050,14 @@ function drawWeeklyChart(){
   };
   const yOf=sp=>pad.t+ih*(1-norm(sp));
 
-  // 1) 月現金色帶:主體是由上往下淡出的漸層(頂端 = weeklyBandColor,透明度隨水位 0.12–0.30),
-  //    頂部一條 WEEKLY_BAND_STRIP px 的實色帶(riskColor 原色)負責讓人一眼讀出水位。
+  // 1) 月現金色帶:繪圖區裡是由上往下淡出的淡色塊(頂端 = weeklyBandColor,透明度隨水位 0.06–0.15),
+  //    繪圖區下方一條 WEEKLY_BAND_STRIP px 的水位軌(riskColor 原色)負責讓人一眼讀出水位。
   //    相鄰而水位相同的月份併成一段,免得月界出現細縫。cash=0 不畫。
   const bStart=Math.max(0,i0-1), bEnd=Math.min(len-1,i1+1);
   ctx.save();
-  ctx.beginPath(); ctx.rect(pad.l,pad.t,iw,ih); ctx.clip();
+  ctx.beginPath(); ctx.rect(pad.l,pad.t,iw,ih+WEEKLY_RAIL_GAP+WEEKLY_BAND_STRIP); ctx.clip();
+  // 水位軌的空軌道(0% 與缺資料的月份就露出這個底):與 --track 同色,讓人看得出軌道本身在哪
+  ctx.fillStyle=WEEKLY_COLORS.grid; ctx.fillRect(pad.l,railY,iw,WEEKLY_BAND_STRIP);
   let runS=bStart;
   while(runS<=bEnd){
     const m0=mMap[rows[runS][0].slice(0,7)];
@@ -2005,7 +2078,7 @@ function drawWeeklyChart(){
         const g=ctx.createLinearGradient(0,pad.t,0,pad.t+ih);
         g.addColorStop(0,top); g.addColorStop(1,weeklyBandFade(c0));
         ctx.fillStyle=g; ctx.fillRect(xL,pad.t,xR-xL,ih);
-        ctx.fillStyle=riskColor(c0); ctx.fillRect(xL,pad.t,xR-xL,WEEKLY_BAND_STRIP);
+        ctx.fillStyle=riskColor(c0); ctx.fillRect(xL,railY,xR-xL,WEEKLY_BAND_STRIP);
       }
     }
     runS=runE+1;
@@ -2041,12 +2114,15 @@ function drawWeeklyChart(){
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.restore();
-    ctx.fillStyle=WEEKLY_COLORS.faint; ctx.font="10px Inter,system-ui,sans-serif";
-    ctx.textAlign="left"; ctx.textBaseline="middle";
+    // 副軸:11px 等寬(與主軸同字級;舊版 10px 是全頁最小的字),頂端標「VIX」說明這是哪一條軸
+    ctx.fillStyle=WEEKLY_COLORS.faint; ctx.font="11px "+WEEKLY_MONO;
+    ctx.textAlign="left"; ctx.textBaseline="top";
+    ctx.fillText("VIX",W-pad.r+5,1);
+    ctx.textBaseline="middle";
     const vStep=vTop>60?20:15;
     for(let v=vStep;v<=vTop;v+=vStep){
       const gy=Math.round(vyOf(v))+0.5;
-      if(gy>=pad.t+4&&gy<=pad.t+ih-4) ctx.fillText(String(v),W-pad.r+5,gy);
+      if(gy>=pad.t+14&&gy<=pad.t+ih-4) ctx.fillText(String(v),W-pad.r+5,gy);   // +5:最新價圓點向右突出 4.25px
     }
   }
 
@@ -2129,7 +2205,7 @@ function drawWeeklyChart(){
     if(tags.length&&Math.abs(tags[0].y-ty)<tagH) tags.length=0;   // 十字線價優先,不疊兩張
     tags.push({y:ty,txt:fmtPrice(rows[st.hoverIdx][1]),kind:"cross"});
   }
-  ctx.font="11px Inter,system-ui,sans-serif";
+  ctx.font="11px "+WEEKLY_MONO;
   ctx.textAlign="right"; ctx.textBaseline="middle";
   ctx.fillStyle=WEEKLY_COLORS.faint;
   for(let j=0;j<ticks.length;j++){
@@ -2150,7 +2226,9 @@ function drawWeeklyChart(){
   }
   ctx.textBaseline="alphabetic";
 
-  // 8) X 軸時間刻度(依縮放自適應,避免重疊);十字線開著時,日期標籤浮在軸上,附近刻度讓位
+  // 8) X 軸時間刻度:【固定步長】。舊版是「距上一個標籤 ≥54px 就畫」,於是出現 2017 → 2019 → 2020
+  //    這種不規則跳號。改成先依實際寬度挑步長(年:1/2/5/10;放大到兩年內改月:1/2/3/6),
+  //    只標整除步長的那一期 —— 間距固定,讀的人不用自己算。十字線開著時,日期標籤附近的刻度讓位。
   const showYm=span<110;
   let dateTag=null;
   if(isFinite(cx)){
@@ -2160,15 +2238,25 @@ function drawWeeklyChart(){
     const tx=Math.max(pad.l,Math.min(W-pad.r-tw,cx-tw/2));
     dateTag={x0:tx,x1:tx+tw,txt};
   }
-  ctx.fillStyle=WEEKLY_COLORS.faint; ctx.font="11px Inter,system-ui,sans-serif"; ctx.textAlign="center";
+  ctx.fillStyle=WEEKLY_COLORS.faint; ctx.font="11px "+WEEKLY_MONO; ctx.textAlign="center";
+  const pxPerWeek=iw/Math.max(1,span);
+  const labW=ctx.measureText(showYm?"2026-12":"2026").width+20;
+  const steps=showYm?[1,2,3,6,12]:[1,2,5,10,20];
+  const perStep=showYm?52.18/12:52.18;   // 一個月 / 一年 約幾週
+  let stepN=steps[steps.length-1];
+  for(const k of steps){ if(pxPerWeek*perStep*k>=labW){stepN=k; break;} }
   let lastLabel="", lastLX=-1e9;
   for(let i=i0;i<=i1;i++){
-    const lbl=showYm?rows[i][0].slice(0,7):rows[i][0].slice(0,4);
+    const y=+rows[i][0].slice(0,4), mo=+rows[i][0].slice(5,7);
+    const lbl=showYm?rows[i][0].slice(0,7):String(y);
     if(lbl===lastLabel)continue;
-    const lx=xOf(i);
-    if(lx<pad.l+18||lx>W-pad.r-18)continue;
-    if(lx-lastLX<54)continue;
-    lastLabel=lbl; lastLX=lx;
+    lastLabel=lbl;
+    if(showYm?((y*12+mo-1)%stepN!==0):(y%stepN!==0))continue;
+    const lx=xOf(i), half=labW/2-10;
+    if(lx-half<pad.l-4||lx+half>W-pad.r+4)continue;
+    // 像素保險:資料缺週時一列不等於一週,步長算出來的間距可能比字還窄 —— 那時寧可少畫一個
+    if(lx-lastLX<labW-8)continue;
+    lastLX=lx;
     if(dateTag&&lx>dateTag.x0-28&&lx<dateTag.x1+28)continue;
     ctx.fillText(lbl,lx,H-6);
   }
