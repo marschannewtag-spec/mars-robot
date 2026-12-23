@@ -1,10 +1,10 @@
 {
-  "date": "2026-12-22",
-  "high": 18.22,
-  "low": 17.08,
-  "close": 17.41,
-  "quote_time_et": "2026-12-22T14:36:31",
-  "generated_at": "2026-12-22T19:51:37+00:00",
+  "date": "2026-12-23",
+  "high": 17.5,
+  "low": 15.78,
+  "close": 15.85,
+  "quote_time_et": "2026-12-23T14:15:31",
+  "generated_at": "2026-12-23T19:30:38+00:00",
   "source": "https://cdn-api.cboe.com/api/global/delayed_quotes/quotes/_VIX.json",
   "note": "CBOE 延遲 15 分鐘報價。只有在日期嚴格晚於 vix_daily.csv 最後一天時才會被 PWA 接上去;日檔追上來之後它自動被忽略。"
 }
