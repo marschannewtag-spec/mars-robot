@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "kind": "dependency-install",
-  "generated_at": "2026-12-28T01:50:07+00:00",
+  "generated_at": "2026-12-29T04:04:19+00:00",
   "phase": "success",
   "resolution_complete": true,
   "install_exit_code": 0,
@@ -19,14 +19,14 @@
   "run": {
     "commit": "ff08fd8da211d4652ede6d49425e7ae58a167ed4",
     "workflow": "L1 每日資料健檢",
-    "run_id": "52204960776",
+    "run_id": "52445792338",
     "attempt": "1"
   },
   "distributions": {
     "certifi": "2026.11.20",
     "charset-normalizer": "3.5.3",
     "idna": "3.22",
-    "numpy": "2.5.5",
+    "numpy": "2.6.0",
     "pandas": "2.3.3",
     "pip": "26.3.1",
     "python-dateutil": "4.0.0",
@@ -37,6 +37,6 @@
     "urllib3": "2.8.1"
   },
   "n_distributions": 12,
-  "dedupe_key": "combo:63519add74715aa9",
+  "dedupe_key": "combo:161c59745e1ec9fe",
   "error": null
 }
