@@ -1,62 +1,12 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-30T02:20:05+00:00",
+  "generated_at": "2026-12-31T02:02:38+00:00",
   "dominance": {
-    "leader": "美國",
-    "scores": {
-      "美國": 0.8143,
-      "歐洲": 0.1572,
-      "日本": 0.0361,
-      "香港": 0.0317,
-      "中國": 0.0275,
-      "台灣": 0.0308
-    },
-    "matrix": {
-      "美國": {
-        "歐洲": 0.0055,
-        "日本": 0.0109,
-        "香港": 0.0156,
-        "中國": 0.0019,
-        "台灣": 0.0005
-      },
-      "歐洲": {
-        "美國": 0.0975,
-        "日本": 0.017,
-        "香港": 0.001,
-        "中國": 0.0049,
-        "台灣": 0.0044
-      },
-      "日本": {
-        "美國": 0.2721,
-        "歐洲": 0.0327,
-        "香港": 0.0038,
-        "中國": 0.0041,
-        "台灣": 0.0041
-      },
-      "香港": {
-        "美國": 0.088,
-        "歐洲": 0.0353,
-        "日本": 0.0068,
-        "中國": 0.0026,
-        "台灣": 0.0172
-      },
-      "中國": {
-        "美國": 0.0736,
-        "歐洲": 0.0315,
-        "日本": 0.0015,
-        "香港": 0.0006,
-        "台灣": 0.0045
-      },
-      "台灣": {
-        "美國": 0.2831,
-        "歐洲": 0.0522,
-        "日本": 0.0,
-        "香港": 0.0107,
-        "中國": 0.014
-      }
-    },
-    "margin": 5.18,
-    "n_markets": 6,
+    "leader": null,
+    "scores": {},
+    "matrix": {},
+    "margin": null,
+    "n_markets": 0,
     "window": "2y"
   },
   "warning": {
@@ -68,7 +18,7 @@
         "key": "greed",
         "label": "情緒極端貪婪",
         "triggered": false,
-        "detail": "綜合 49",
+        "detail": "綜合 44",
         "rule": "綜合分數 ≥ 75",
         "source": "CNN Fear & Greed",
         "ok": true,
@@ -78,7 +28,7 @@
         "key": "breadth",
         "label": "廣度背離",
         "triggered": false,
-        "detail": "綜合 49 · 廣度 74",
+        "detail": "綜合 44 · 廣度 74",
         "rule": "綜合 ≥ 60 且 廣度 ≤ 35",
         "source": "CNN · stock_price_breadth",
         "ok": true,
@@ -88,7 +38,7 @@
         "key": "strength",
         "label": "強度背離",
         "triggered": false,
-        "detail": "綜合 49 · 強度 52",
+        "detail": "綜合 44 · 強度 51",
         "rule": "綜合 ≥ 60 且 強度 ≤ 35",
         "source": "CNN · stock_price_strength",
         "ok": true,
@@ -98,7 +48,7 @@
         "key": "credit",
         "label": "信用需求轉弱",
         "triggered": false,
-        "detail": "垃圾債需求 17 · 20 日 +0.0",
+        "detail": "垃圾債需求 13 · 20 日 -0.1",
         "rule": "20 個交易日內下滑 ≥ 25 分",
         "source": "CNN · junk_bond_demand",
         "ok": true,
@@ -108,7 +58,7 @@
         "key": "haven",
         "label": "避險需求上升",
         "triggered": false,
-        "detail": "避險需求 51",
+        "detail": "避險需求 40",
         "rule": "避險需求子分數 ≤ 30",
         "source": "CNN · safe_haven_demand",
         "ok": true,
@@ -128,36 +78,33 @@
   },
   "cnn": {
     "fear_and_greed": {
-      "score": 49.1714285714286,
-      "rating": "neutral"
+      "score": 44.4285714285714,
+      "rating": "fear"
     },
     "market_momentum_sp500": {
-      "score": 17.6,
+      "score": 15,
       "rating": "extreme fear"
     },
     "stock_price_strength": {
-      "score": 52.2,
+      "score": 51.2,
       "rating": "neutral"
     },
     "stock_price_breadth": {
-      "score": 73.6,
+      "score": 74,
       "rating": "greed"
     },
     "put_call_options": {
-      "score": 83.6,
-      "rating": "extreme greed"
+      "score": 67.4,
+      "rating": "greed"
     },
     "market_volatility_vix": {
       "score": 50,
       "rating": "neutral"
     },
     "junk_bond_demand": {
-      "score": 16.6,
+      "score": 13.2,
       "rating": "extreme fear",
       "data": [
-        {
-          "y": 1.24565400590005
-        },
         {
           "y": 1.33195664298101
         },
@@ -216,15 +163,18 @@
           "y": 1.26975907602933
         },
         {
-          "y": 1.26975907602933
+          "y": 1.28082037068218
+        },
+        {
+          "y": 1.28082037068218
         }
       ]
     },
     "safe_haven_demand": {
-      "score": 50.6,
-      "rating": "neutral"
+      "score": 40.2,
+      "rating": "fear"
     },
-    "as_of": "2026-12-29T23:59:46+00:00"
+    "as_of": "2026-12-30T23:59:53+00:00"
   },
   "ndc": {
     "month": "2026-11",
@@ -242,15 +192,15 @@
       "ok": true
     },
     "markets": {
-      "ok": true,
-      "n_counted": 6,
+      "ok": false,
+      "n_counted": 0,
       "detail": {
-        "美國": "500 天",
-        "歐洲": "498 天",
-        "日本": "484 天",
-        "香港": "492 天",
-        "中國": "484 天",
-        "台灣": "483 天"
+        "美國": "RuntimeError: https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC?range=2y&interval=1d 抓取失敗:429 Client Error: Too Many Requests for url: https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC",
+        "歐洲": "RuntimeError: https://query1.finance.yahoo.com/v8/finance/chart/%5ESTOXX50E?range=2y&interval=1d 抓取失敗:429 Client Error: Too Many Requests for url: https://query1.finance.yahoo.com/v8/finance/chart/%5E",
+        "日本": "RuntimeError: https://query1.finance.yahoo.com/v8/finance/chart/%5EN225?range=2y&interval=1d 抓取失敗:429 Client Error: Too Many Requests for url: https://query1.finance.yahoo.com/v8/finance/chart/%5EN225",
+        "香港": "RuntimeError: https://query1.finance.yahoo.com/v8/finance/chart/%5EHSI?range=2y&interval=1d 抓取失敗:429 Client Error: Too Many Requests for url: https://query1.finance.yahoo.com/v8/finance/chart/%5EHSI?r",
+        "中國": "RuntimeError: https://query1.finance.yahoo.com/v8/finance/chart/000001.SS?range=2y&interval=1d 抓取失敗:429 Client Error: Too Many Requests for url: https://query1.finance.yahoo.com/v8/finance/chart/00000",
+        "台灣": "RuntimeError: https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?range=2y&interval=1d 抓取失敗:429 Client Error: Too Many Requests for url: https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII"
       }
     }
   }

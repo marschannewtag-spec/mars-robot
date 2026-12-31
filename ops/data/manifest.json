@@ -11,16 +11,16 @@
   "vix": {
     "file": "vix_daily.csv",
     "url": "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv",
-    "fetched_at": "2026-12-30T02:20:02+00:00",
-    "rows": 9346,
+    "fetched_at": "2026-12-31T02:02:17+00:00",
+    "rows": 9347,
     "first_date": "1990-01-02",
-    "last_date": "2026-12-28",
-    "sha256": "bbacfc2345d83600e2a17efac95c43b9e8705530e318dd857c3d7e85e5c466f3"
+    "last_date": "2026-12-29",
+    "sha256": "2b201f407d1345973dbd40def0bb47f71904608f652c87a1403613fbee6805c5"
   },
   "shiller": {
     "file": "shiller_sp500.csv",
     "url": "https://raw.githubusercontent.com/datasets/s-and-p-500/main/data/data.csv",
-    "fetched_at": "2026-12-30T02:20:02+00:00",
+    "fetched_at": "2026-12-31T02:02:13+00:00",
     "rows": 1872,
     "first_date": "1871-01-01",
     "last_date": "2026-12-01",
