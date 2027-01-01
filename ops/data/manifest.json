@@ -2,25 +2,25 @@
   "sp_daily": {
     "file": "sp500_daily.csv",
     "url": "https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC",
-    "fetched_at": "2026-12-30T02:20:02+00:00",
-    "rows": 14370,
+    "fetched_at": "2027-01-01T02:19:04+00:00",
+    "rows": 14372,
     "first_date": "1970-01-02",
-    "last_date": "2026-12-29",
-    "sha256": "e65a70ca73b05183024dce38ae6ac001e6c123efb10e7a13b73636b3422c9385"
+    "last_date": "2026-12-31",
+    "sha256": "28c861bbaf58a838f76a7baf1552f2159d2ae9382adb348f0ab48300e4a3b0a9"
   },
   "vix": {
     "file": "vix_daily.csv",
     "url": "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv",
-    "fetched_at": "2026-12-31T02:02:17+00:00",
-    "rows": 9347,
+    "fetched_at": "2027-01-01T02:19:04+00:00",
+    "rows": 9348,
     "first_date": "1990-01-02",
-    "last_date": "2026-12-29",
-    "sha256": "2b201f407d1345973dbd40def0bb47f71904608f652c87a1403613fbee6805c5"
+    "last_date": "2026-12-30",
+    "sha256": "365ebff5c00c6fdd241f88c4f58c1ad57c4c87cd06a10c0b45447541d585ad21"
   },
   "shiller": {
     "file": "shiller_sp500.csv",
     "url": "https://raw.githubusercontent.com/datasets/s-and-p-500/main/data/data.csv",
-    "fetched_at": "2026-12-31T02:02:13+00:00",
+    "fetched_at": "2027-01-01T02:19:04+00:00",
     "rows": 1872,
     "first_date": "1871-01-01",
     "last_date": "2026-12-01",
